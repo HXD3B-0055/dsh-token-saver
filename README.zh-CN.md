@@ -181,8 +181,24 @@ dsh plugin --profile <profile> add <spec>
 | `load` | `groups`：组 id、工具名、`mcp:<server>` 或 `all` | 把组加入本会话已加载集合；未知项会列出。 |
 | `unload` | `groups`：同 load | 从已加载集合移除。 |
 | `recall` | `ref`；可选 `offset`、`limit`、`query` | 返回所指压缩块或去重块的原始文本，或匹配摘录。 |
+| `search` | `query`（必填）；可选 `hits`（1–12） | 在所有已保存原文中按关键词搜索，返回命中的 ref 与短上下文，并计入取回/搜索统计。 |
 
-工具 schema 是严格的：`action` 必填，`additionalProperties: false`，`limit` 接受 1–3500。`status` 的 JSON 键、列表和 recall 的提示文案是中文；看板完整支持中英切换。
+工具 schema 是严格的：`action` 必填，`additionalProperties: false`，`limit` 接受 1–3500，`hits` 接受 1–12。`status` 的 JSON 键、列表和 recall 的提示文案是中文；看板完整支持中英切换。
+
+### v2.1 预设、暂停、规则与看板控制
+
+- **三档预设**：`light`（轻度）/ `standard`（标准，默认）/ `aggressive`（很强）。切换预设会一次性改写阈值、头尾预算、参数阈值和 JSON 压紧阈值；轻度关闭重复折叠，很强全面收紧。看板顶栏可直接切换当前档位。
+
+| 预设 | 旧轮 | 上一轮 | 当前轮 | argsMinChars | jsonMinifyThreshold | dedupeResults |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 3000 | 4000 | `false` |
+| `standard`（默认） | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1000 | 1500 | `true` |
+| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 600 | 800 | `true` |
+
+- **按会话暂停**：看板上的暂停按钮（或 `POST /token-saver/control`，`{ "action": "pause", "sessionId": "...", "paused": true }`）会停止本会话后续压缩并释放本会话的工具组隐藏；不影响其他会话。恢复后两者都会回来。
+- **自定义规则**：`config.rules` 是 `{ mode: "never" | "always", target: "tool" | "text" | "regex", value: "..." }` 数组。命中 `never` 的工具结果保持原样，即使预设本来会压缩；命中 `always` 的内容无视长度阈值强制压缩。两者同时命中时 `never` 优先；无效正则会忽略；最多 50 条、每条 200 字符。错误结果和 `token_saver` 自身的结果始终受保护。
+- **看板**：顶栏支持档位切换与暂停；请求明细支持翻页；底部新增 7 日每日账单、示例价格换算（只保存在浏览器）、浪费来源榜、原文取回/搜索统计和规则编辑器。新增文案全部中英双语。
+- **控制接口**：同源、需认证的 `POST /token-saver/control` 接受 `{ "action": "preset", "preset": "aggressive" }`、`{ "action": "pause", "sessionId": "...", "paused": true }`、`{ "action": "rules", "rules": [...] }` 和 `{ "action": "toggle", "key": "compactResults", "value": false }`。不新开端口，设置写入本机同一份统计文件。
 
 ## 配置
 
@@ -191,6 +207,8 @@ dsh plugin --profile <profile> add <spec>
 | 键 | 默认值 | 作用 |
 | --- | ---: | --- |
 | `enabled` | `true` | 总开关，控制后续压缩、工具限制与请求记录。设为 `false` 会停止继续优化并释放限制。 |
+| `preset` | `"standard"` | 省 Token 预设：`light` / `standard` / `aggressive`。配置里单独写的阈值会覆盖预设值。 |
+| `rules` | `[]` | 最多 50 条 never/always 规则，可按工具名、纯文本或正则匹配；`never` 优先于 `always`，详见上文规则说明。 |
 | `hideToolGroups` | `true` | 用 agent 作用域限制收起已识别的可选组。`false` 时工具全可见，`load`/`unload` 会提示隐藏功能已关闭。 |
 | `compactResults` | `true` | 对工具结果做整理、JSON 压紧和头尾压缩。`false` 时所有结果都不做规范化、JSON 压紧或头尾压缩；非重复项逐字节保留，去重只比较未改动的原始字符串。 |
 | `dedupeResults` | `true` | 折叠够旧的完全相同结果，与 `compactResults` 独立；关闭压缩后，只能匹配未改动的原始文本。 |

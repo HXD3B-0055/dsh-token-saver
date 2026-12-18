@@ -33,6 +33,7 @@ Default path:
 | `sessions[].ledger[]` | `ref`, `kind` (`compact`/`dedupe`), `origChars`, `dedupeCharsSaved` | Trusted metadata for markers this plugin installed or recovered. No original text. Message ids can be opaque identifiers. Up to 4,096 rows per session. |
 | `sessions[].history[]` and `latest` (in memory/API) | `at`, `provider`/`model` when available, `baseChars`, `savedChars`, `sentChars`, `savedPercent`, `estTokensSaved`, `hiddenTools`, `toolsBeforeChars`, `toolsAfterChars`, `messageCharsBefore`, `messageCharsAfter`, `toolsCharsSaved`, `resultsCharsSaved`, `argsCharsSaved`, `reasoningCharsSaved`, `compactedResults`, `compactedArgs`, `dedupedResults`, `dedupCharsSaved` | Recent per-request snapshots: counts, percentages and labels, no text/tool schemas. Up to 32 per session. On restore only validated numeric fields are retained. |
 | `sessions[].latest` in the API | The most recent snapshot with the same shape as above | Returned by `/token-saver/stats`; held in memory. |
+| `prefs`, `sessions[].paused`, `sessions[].recallStats`, `sessions[].daily` (v2.1) | Preset name, never/always rule definitions, pause flag, per-tool recall counts, daily date/request/saved-character counters | Control and history metadata added in v2.1. Rules contain only the strings you type; they never store matched message or tool-result text. Daily counters are kept for up to 120 days, the API returns the latest 30. |
 
 The file is capped at the **40 most recently used sessions**, each with at most **32 history snapshots** and **4,096 ledger rows**. The cleanup is part of normal state management; old backups or an exported file may remain until you delete them.
 
@@ -64,11 +65,12 @@ Disabling the plugin stops future optimisation and accounting and releases tool 
 
 ### 2.4 Browser storage and local download
 
-The client uses exactly one `localStorage` key on the DSH Web origin:
+The client uses exactly two `localStorage` keys on the DSH Web origin:
 
 | Key | Values | Purpose |
 | --- | --- | --- |
 | `dsh-token-saver-lang` | `zh` or `en` | Remember the dashboard language you chose. |
+| `dsh-token-saver-price` | number as text | Illustrative price in CNY per million tokens for the daily bill card. Local display only; never sent to the host. |
 
 That is the only plugin-purpose browser persistence. Dashboard statistics are fetched over the same-origin DSH route with credentials and kept in page memory; no stats cache is placed in `localStorage`, cookies, IndexedDB or a service worker. There are no third-party scripts, pixel trackers, remote images or external CSS URLs in the client bundle.
 
@@ -87,9 +89,9 @@ The host code has no outbound HTTP client, socket connection, DNS lookup, analyt
 
 When DSH sends a model request, it goes to the provider you configured just as without this plugin. After compaction, the request visible to DSH contains the summary markers instead of full raw old results; that text is still sent to your chosen model provider as part of the normal conversation. Recall text is returned to the model as a tool result when the model calls `token_saver`. "Local-only processing" does not mean tool content never leaves your machine — your configured model request still carries the conversation context that DSH sends. It means **Token Saver adds no separate network destination**.
 
-### Stats route
+### Stats and control routes
 
-The only HTTP surface is the exact route `/token-saver/stats` on DSH's existing Web server. It is registered as `auth: 'required'`, so DSH enforces authentication; the plugin contains no unauthenticated listener, CORS relaxation or alternate port. The route serves metadata/counters, never raw recall originals. Browser requests use `credentials: 'same-origin'`, `cache: 'no-store'` and a timeout/abort signal. Responses use `Cache-Control: no-store` to reduce browser/proxy caching. DSH's Web interface itself should be treated as private: anyone with authenticated access to it may be able to see these metadata snapshots through the normal dashboard.
+The only HTTP surface is on DSH's existing Web server: `GET /token-saver/stats` (metadata/counters, never raw recall originals) and, since v2.1, `POST /token-saver/control` for preset, pause, rules and boolean plugin-option changes. Both routes are registered as `auth: 'required'`, so DSH enforces authentication; the plugin contains no unauthenticated listener, CORS relaxation or alternate port. Control writes only the config values listed above. Browser requests use `credentials: 'same-origin'`, `cache: 'no-store'` and a timeout/abort signal. Responses use `Cache-Control: no-store` to reduce browser/proxy caching. DSH's Web interface itself should be treated as private: anyone with authenticated access to it may be able to see these metadata snapshots through the normal dashboard.
 
 If `webServer` is unavailable the route is not installed. Host optimization and the `token_saver` tool continue to work. If DSH authentication is not configured properly, that is a DSH deployment concern rather than protection supplied by this plugin.
 

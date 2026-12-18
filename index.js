@@ -1,7 +1,7 @@
 /**
- * DSH Token Saver v2 host plugin.
+ * DSH Token Saver host plugin (v2.1).
  *
- * v2 host plugin — savings are real, request-observed and reversible:
+ * Real, request-observed and reversible savings:
  *  - agent/pre-step applies the official compaction/prune + surface replace
  *    pattern to already-stored tool/result events (long-result tiers, exact
  *    duplicate tombstones). Original events remain append-only and refs can be
@@ -10,8 +10,10 @@
  *    token_saver load/unload tool-group restriction before the tool returns.
  *  - llm/stream is read-only: it calls next(options) unchanged and records only
  *    what the actual request contains (visible result markers + hidden schemas).
- *  - v2 does not rewrite tool-call arguments or reasoning; those counters stay
- *    zero for UI compatibility. Legacy v1 simulated figures are quarantined.
+ *  - v2.1 adds three saving presets, per-session pause, user rules (never /
+ *    always compact), recall search with usage accounting, and daily stats.
+ *  - Tool-call arguments and reasoning are not rewritten in v2; legacy v1
+ *    simulated figures remain quarantined.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +25,7 @@ export const inject = ['tools'];
 
 const DEFAULTS = {
   enabled: true,
+  preset: 'standard',
   hideToolGroups: true,
   compactResults: true,
   compactArgs: true,
@@ -44,19 +47,92 @@ const DEFAULTS = {
   maxRecallChars: 3000,
   dedupeResults: true,
   groupMcpServers: true,
+  rules: [],
 };
 
-function normalizeConfig(raw) {
-  const input = raw && typeof raw === 'object' ? raw : {};
-  const out = { ...DEFAULTS };
-  for (const [key, fallback] of Object.entries(DEFAULTS)) {
-    const value = input[key];
-    if (typeof fallback === 'boolean') {
-      if (typeof value === 'boolean') out[key] = value;
-    } else if (typeof value === 'number') {
-      if (Number.isFinite(value) && value >= 1) out[key] = Math.floor(value);
+const PRESET_NAMES = ['light', 'standard', 'aggressive'];
+const PRESET_KEYS = [
+  'oldThreshold', 'oldHead', 'oldTail',
+  'recentThreshold', 'recentHead', 'recentTail',
+  'currentThreshold', 'currentHead', 'currentTail',
+  'argsMinChars', 'argsHead', 'argsTail',
+  'jsonMinifyThreshold', 'dedupeResults',
+];
+const PRESETS = {
+  light: {
+    oldThreshold: 5000, oldHead: 1200, oldTail: 400,
+    recentThreshold: 8000, recentHead: 1800, recentTail: 600,
+    currentThreshold: 16000, currentHead: 4000, currentTail: 1200,
+    argsMinChars: 3000, argsHead: 600, argsTail: 180,
+    jsonMinifyThreshold: 4000, dedupeResults: false,
+  },
+  standard: Object.fromEntries(PRESET_KEYS.map((key) => [key, DEFAULTS[key]])),
+  aggressive: {
+    oldThreshold: 900, oldHead: 240, oldTail: 90,
+    recentThreshold: 1500, recentHead: 420, recentTail: 150,
+    currentThreshold: 3000, currentHead: 1000, currentTail: 350,
+    argsMinChars: 600, argsHead: 200, argsTail: 60,
+    jsonMinifyThreshold: 800, dedupeResults: true,
+  },
+};
+
+const RULE_MODES = new Set(['never', 'always']);
+const RULE_TARGETS = new Set(['tool', 'text', 'regex']);
+const MAX_RULES = 50;
+const MAX_RULE_VALUE = 200;
+
+function normalizeRules(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    const mode = typeof item.mode === 'string' ? item.mode : '';
+    const target = typeof item.target === 'string' ? item.target : '';
+    const value = typeof item.value === 'string' ? item.value.trim().slice(0, MAX_RULE_VALUE) : '';
+    if (!RULE_MODES.has(mode) || !RULE_TARGETS.has(target) || !value) continue;
+    if (target === 'regex') {
+      try { new RegExp(value, 'i'); } catch { continue; }
     }
+    const key = `${mode}:${target}:${value.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const rawId = typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,24}$/.test(item.id) ? item.id : '';
+    out.push({ id: rawId || `r-${hashText(key)}`, mode, target, value, enabled: item.enabled !== false });
+    if (out.length >= MAX_RULES) break;
   }
+  return out;
+}
+
+function ruleDecision(cfg, toolName, text) {
+  const rules = Array.isArray(cfg?.rules) ? cfg.rules : [];
+  let always = false;
+  for (const rule of rules) {
+    if (!rule || rule.enabled === false || !rule.value) continue;
+    const needle = rule.value.toLowerCase();
+    let hit = false;
+    if (rule.target === 'tool') {
+      hit = !!toolName && toolName.toLowerCase() === needle;
+    } else if (rule.target === 'text') {
+      hit = typeof text === 'string' && text.toLowerCase().includes(needle);
+    } else if (rule.target === 'regex') {
+      try { hit = typeof text === 'string' && new RegExp(rule.value, 'i').test(text); } catch { hit = false; }
+    }
+    if (!hit) continue;
+    if (rule.mode === 'never') return 'never';
+    if (rule.mode === 'always') always = true;
+  }
+  return always ? 'always' : '';
+}
+
+function applyPresetToConfig(cfg, preset) {
+  if (!cfg || !PRESETS[preset]) return false;
+  for (const key of PRESET_KEYS) cfg[key] = PRESETS[preset][key];
+  cfg.preset = preset;
+  return true;
+}
+
+function clampConfig(out) {
   out.maxRecallChars = Math.max(200, Math.min(3500, out.maxRecallChars));
   out.oldThreshold = Math.max(500, out.oldThreshold);
   out.recentThreshold = Math.max(600, out.recentThreshold);
@@ -64,7 +140,31 @@ function normalizeConfig(raw) {
   out.argsMinChars = Math.max(300, out.argsMinChars);
   out.argsHead = Math.min(out.argsHead, Math.floor(out.argsMinChars * 0.6));
   out.argsTail = Math.min(out.argsTail, Math.floor(out.argsMinChars * 0.3));
+  out.oldHead = Math.max(80, Math.min(out.oldHead, Math.floor(out.oldThreshold * 0.6)));
+  out.oldTail = Math.max(30, Math.min(out.oldTail, Math.floor(out.oldThreshold * 0.3)));
+  out.recentHead = Math.max(120, Math.min(out.recentHead, Math.floor(out.recentThreshold * 0.6)));
+  out.recentTail = Math.max(40, Math.min(out.recentTail, Math.floor(out.recentThreshold * 0.3)));
+  out.currentHead = Math.max(200, Math.min(out.currentHead, Math.floor(out.currentThreshold * 0.6)));
+  out.currentTail = Math.max(60, Math.min(out.currentTail, Math.floor(out.currentThreshold * 0.3)));
   return out;
+}
+
+function normalizeConfig(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const preset = typeof input.preset === 'string' && PRESETS[input.preset] ? input.preset : 'standard';
+  const out = { ...DEFAULTS, ...PRESETS[preset], preset, rules: [] };
+  for (const [key, fallback] of Object.entries(DEFAULTS)) {
+    if (key === 'preset' || key === 'rules') continue;
+    const value = input[key];
+    if (typeof fallback === 'boolean') {
+      if (typeof value === 'boolean') out[key] = value;
+    } else if (typeof value === 'number') {
+      if (Number.isFinite(value) && value >= 1) out[key] = Math.floor(value);
+    }
+  }
+  out.preset = preset;
+  out.rules = normalizeRules(input.rules);
+  return clampConfig(out);
 }
 
 const ANIMATION_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
@@ -253,11 +353,12 @@ const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 const MAX_SESSIONS = 40;
 const MAX_REF_CHARS = 4_000_000;
 const MAX_HISTORY = 32;
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const STATS_SCHEMA = 2;
 const MIN_DEDUPE_GAIN = 64;
 const MAX_LEDGER_ENTRIES = 4096;
 const MAX_SESSION_ID_CHARS = 256;
+const MAX_DAILY_DAYS = 120;
 const UNSAFE_RESTORE_IDS = new Set(['__proto__', 'prototype', 'constructor']);
 const sessions = new Map();
 let errorCount = 0;
@@ -272,12 +373,16 @@ let legacySummary = null;
 let agentRestrictions = new WeakMap();
 let tmpCounter = 0;
 let preStepBusy = new WeakSet();
+let storedPrefs = null;
+let activeConfig = null;
+let activeCtx = null;
 
 function emptyTotals() {
   return {
     requests: 0, baseChars: 0, toolsCharsSaved: 0, messageCharsSaved: 0,
     compacted: 0, compactedArgs: 0, reasoningSaved: 0, argsCharsSaved: 0,
     dedupedResults: 0, dedupCharsSaved: 0,
+    recalls: 0, recallChars: 0, searches: 0,
   };
 }
 
@@ -305,6 +410,9 @@ function sessionState(id) {
     totals: emptyTotals(),
     history: [],
     lastModel: null,
+    paused: false,
+    recallStats: {},
+    daily: {},
   };
   sessions.set(key, state);
   while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
@@ -371,11 +479,64 @@ function sanitizeHistoryItem(item) {
   };
 }
 
+function localDateKey(at) {
+  const d = new Date(Number.isFinite(at) ? at : Date.now());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function sanitizeDaily(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  const keys = Object.keys(raw).filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)).sort().slice(-MAX_DAILY_DAYS);
+  for (const key of keys) {
+    const row = raw[key];
+    if (!isPlainObject(row)) continue;
+    const requests = safeNumber(row.requests);
+    const savedChars = safeNumber(row.savedChars);
+    const baseChars = Math.max(savedChars, safeNumber(row.baseChars));
+    if (!requests && !savedChars && !baseChars) continue;
+    out[key] = { requests, savedChars, baseChars };
+  }
+  return out;
+}
+
+function sanitizeRecallStats(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const key of Object.keys(raw).slice(0, 8192)) {
+    if (!/^[a-zA-Z0-9_:-]{1,48}$/.test(key)) continue;
+    const row = raw[key];
+    if (!isPlainObject(row)) continue;
+    const count = safeNumber(row.count);
+    const searches = safeNumber(row.searches);
+    if (!count && !searches) continue;
+    const via = isPlainObject(row.via) ? row.via : {};
+    out[key] = {
+      ref: typeof row.ref === 'string' ? row.ref.slice(0, 48) : key,
+      tool: typeof row.tool === 'string' ? row.tool.slice(0, 80) : 'tool',
+      count,
+      chars: safeNumber(row.chars),
+      searches,
+      lastAt: Number.isFinite(row.lastAt) ? row.lastAt : 0,
+      via: {
+        full: safeNumber(via.full),
+        query: safeNumber(via.query),
+        search: safeNumber(via.search),
+      },
+    };
+  }
+  return out;
+}
+
 function applyRestoredStats(state, item) {
   if (!isPlainObject(item)) return;
   if (typeof item.title === 'string' && item.title) state.title = item.title.slice(0, 60);
   if (Number.isFinite(item.createdAt)) state.createdAt = item.createdAt;
   if (Number.isFinite(item.lastUsedAt)) state.lastUsedAt = item.lastUsedAt;
+  state.paused = item.paused === true;
   const t = isPlainObject(item.totals) ? item.totals : {};
   const num = safeNumber;
   state.totals = {
@@ -389,6 +550,9 @@ function applyRestoredStats(state, item) {
     argsCharsSaved: num(t.argsCharsSaved),
     dedupedResults: num(t.dedupedResults),
     dedupCharsSaved: Math.min(num(t.dedupCharsSaved), num(t.messageCharsSaved)),
+    recalls: num(t.recalls),
+    recallChars: num(t.recallChars),
+    searches: num(t.searches),
   };
   state.history = Array.isArray(item.history)
     ? item.history.map(sanitizeHistoryItem).filter(Boolean).slice(-MAX_HISTORY)
@@ -408,10 +572,14 @@ function applyRestoredStats(state, item) {
         kind: row.kind,
         origChars,
         dedupeCharsSaved: Math.min(safeNumber(row.dedupeCharsSaved), origChars),
+        savedChars: Math.min(safeNumber(row.savedChars), origChars),
+        tool: typeof row.tool === 'string' ? row.tool.slice(0, 80) : '',
       });
     }
   }
   state.ledger = ledger;
+  state.recallStats = sanitizeRecallStats(item.recallStats);
+  state.daily = sanitizeDaily(item.daily);
   if (state.history.length) state.lastRequest = { ...state.history[state.history.length - 1] };
   if (isPlainObject(item.model)) {
     const provider = typeof item.model.provider === 'string' ? item.model.provider.slice(0, 80) : '';
@@ -448,6 +616,7 @@ function ensureStatsLoaded() {
   restoredStats = new Map();
   legacyStatsLoaded = false;
   legacySummary = null;
+  storedPrefs = null;
   try {
     let rawText;
     try {
@@ -506,6 +675,13 @@ function ensureStatsLoaded() {
       return;
     }
     if (isPlainObject(raw.legacy)) legacySummary = raw.legacy;
+    if (isPlainObject(raw.prefs)) {
+      storedPrefs = {
+        preset: typeof raw.prefs.preset === 'string' && PRESETS[raw.prefs.preset] ? raw.prefs.preset : '',
+        rules: normalizeRules(raw.prefs.rules),
+        loaded: true,
+      };
+    }
     const entries = raw.sessions;
     for (const item of entries) {
       if (!isPlainObject(item)) continue;
@@ -606,8 +782,18 @@ function flushPersist() {
         ledger: [...(state.ledger instanceof Map ? state.ledger.entries() : [])]
           .slice(-MAX_LEDGER_ENTRIES).map(([ref, value]) => ({ ref, ...value })),
         history: state.history.slice(-MAX_HISTORY).map((item) => ({ ...item })),
+        paused: state.paused === true,
+        recallStats: sanitizeRecallStats(state.recallStats),
+        daily: sanitizeDaily(state.daily),
       }));
-    const payload = JSON.stringify({ schema: STATS_SCHEMA, updatedAt: Date.now(), legacy: legacySummary || undefined, sessions: list });
+    const prefs = activeConfig ? {
+      preset: PRESETS[activeConfig.preset] ? activeConfig.preset : 'standard',
+      rules: normalizeRules(activeConfig.rules),
+    } : undefined;
+    const payload = JSON.stringify({
+      schema: STATS_SCHEMA, updatedAt: Date.now(), legacy: legacySummary || undefined,
+      prefs, sessions: list,
+    });
     tmp = uniqueSibling(persistFile, 'tmp');
     fs.writeFileSync(tmp, payload, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     try { fs.chmodSync(tmp, 0o600); } catch { /* not supported on every platform */ }
@@ -724,7 +910,7 @@ function pickRef(state, base, text) {
 // A ref is trusted only after this plugin actually wrote a replacement (or
 // recovered the original bytes from the append-only session log). Marker text
 // supplied by an arbitrary tool is never evidence of a saving by itself.
-function rememberLedger(state, ref, kind, origChars, dedupeCharsSaved) {
+function rememberLedger(state, ref, kind, origChars, dedupeCharsSaved, savedChars = 0, tool = '') {
   if (!state || typeof ref !== 'string' || !ref || ref.length > 256) return;
   if (kind !== 'compact' && kind !== 'dedupe') return;
   const orig = Math.min(safeNumber(origChars), 1_000_000_000);
@@ -735,6 +921,8 @@ function rememberLedger(state, ref, kind, origChars, dedupeCharsSaved) {
     kind,
     origChars: orig,
     dedupeCharsSaved: Math.min(safeNumber(dedupeCharsSaved), orig),
+    savedChars: Math.min(safeNumber(savedChars), orig),
+    tool: typeof tool === 'string' ? tool.slice(0, 80) : '',
   });
   while (state.ledger.size > MAX_LEDGER_ENTRIES) state.ledger.delete(state.ledger.keys().next().value);
 }
@@ -776,6 +964,21 @@ function compactToolText(text, tier, config) {
   }
   const omitted = text.length - head - tail;
   return { headText: text.slice(0, head), tailText: text.slice(text.length - tail), omitted, head, tail };
+}
+
+function forcedCompactionConfig(cfg, tier, length) {
+  const thresholdKey = `${tier}Threshold`;
+  const headKey = `${tier}Head`;
+  const tailKey = `${tier}Tail`;
+  const baseThreshold = safeNumber(cfg[thresholdKey]) || 1800;
+  const maxHead = Math.max(24, Math.floor(length * 0.28));
+  const maxTail = Math.max(10, Math.floor(length * 0.1));
+  return {
+    ...cfg,
+    [thresholdKey]: Math.min(baseThreshold, 60),
+    [headKey]: Math.min(safeNumber(cfg[headKey]) || 480, maxHead),
+    [tailKey]: Math.min(safeNumber(cfg[tailKey]) || 170, maxTail),
+  };
 }
 
 function userTurnIndices(messages) {
@@ -912,6 +1115,9 @@ function summarizeTotals(totals) {
     dedupedResults: num(t.dedupedResults),
     dedupCharsSaved: Math.min(results, num(t.dedupCharsSaved)),
     compactedArgs: num(t.compactedArgs),
+    recalls: num(t.recalls),
+    recallChars: num(t.recallChars),
+    searches: num(t.searches),
     baseChars,
     sentChars,
     savedChars,
@@ -951,6 +1157,7 @@ function summarizeSession(id, state, config) {
     hiddenGroupCount: hiddenGroupsFor(state, cfg).length,
     loadedGroups: [...(state.loadedGroups || [])],
     toolGroups: toolGroupRows(state, cfg),
+    paused: state.paused === true,
     ...summarizeTotals(state.totals),
   };
 }
@@ -959,6 +1166,9 @@ function buildStatsPayload(cfg) {
   ensureStatsLoaded();
   const sessionsList = [];
   const aggregate = emptyTotals();
+  const daily = {};
+  const wasteByTool = new Map();
+  const recallByTool = new Map();
   const options = cfg || DEFAULTS;
   for (const [id, state] of sessions) {
     sessionsList.push(summarizeSession(id, state, options));
@@ -972,8 +1182,43 @@ function buildStatsPayload(cfg) {
     aggregate.compactedArgs += state.totals.compactedArgs;
     aggregate.reasoningSaved += state.totals.reasoningSaved;
     aggregate.argsCharsSaved += state.totals.argsCharsSaved;
+    aggregate.recalls += state.totals.recalls || 0;
+    aggregate.recallChars += state.totals.recallChars || 0;
+    aggregate.searches += state.totals.searches || 0;
+    for (const [day, row] of Object.entries(state.daily || {})) {
+      if (!daily[day]) daily[day] = { requests: 0, savedChars: 0, baseChars: 0 };
+      daily[day].requests += row.requests || 0;
+      daily[day].savedChars += row.savedChars || 0;
+      daily[day].baseChars += row.baseChars || 0;
+    }
+    for (const [ref, row] of (state.ledger instanceof Map ? state.ledger.entries() : [])) {
+      if (!row || ref.startsWith('dd:') || row.kind === 'dedupe') continue;
+      const tool = row.tool || '未知工具';
+      const entry = wasteByTool.get(tool) || { tool, count: 0, chars: 0, savedChars: 0 };
+      entry.count++;
+      entry.chars += row.origChars || 0;
+      entry.savedChars += row.savedChars || 0;
+      wasteByTool.set(tool, entry);
+    }
+    for (const row of Object.values(state.recallStats || {})) {
+      if (!row || !row.count && !row.searches) continue;
+      const tool = row.tool || '未知工具';
+      const entry = recallByTool.get(tool) || { tool, count: 0, searches: 0, chars: 0, refs: 0, lastAt: 0 };
+      entry.count += row.count || 0;
+      entry.searches += row.searches || 0;
+      entry.chars += row.chars || 0;
+      entry.refs++;
+      entry.lastAt = Math.max(entry.lastAt, row.lastAt || 0);
+      recallByTool.set(tool, entry);
+    }
   }
   sessionsList.sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  const dailyRows = Object.entries(daily).sort(([a], [b]) => a.localeCompare(b)).slice(-30)
+    .map(([date, row]) => ({ date, ...row }));
+  const topWaste = [...wasteByTool.values()]
+    .sort((a, b) => b.chars - a.chars || b.count - a.count).slice(0, 8);
+  const topRecalled = [...recallByTool.values()]
+    .sort((a, b) => b.count - a.count || b.searches - a.searches).slice(0, 8);
   return {
     ok: true,
     schemaVersion: STATS_SCHEMA,
@@ -982,8 +1227,13 @@ function buildStatsPayload(cfg) {
     legacy: legacySummary || undefined,
     overall: summarizeTotals(aggregate),
     sessions: sessionsList,
+    daily: dailyRows,
+    topWaste,
+    topRecalled,
     config: {
       enabled: options.enabled !== false,
+      preset: PRESET_NAMES.includes(options.preset) ? options.preset : 'standard',
+      rules: normalizeRules(options.rules),
       oldThreshold: options.oldThreshold,
       oldHead: options.oldHead,
       oldTail: options.oldTail,
@@ -1053,6 +1303,93 @@ function recallText(state, args) {
   return header + text.slice(offset, end);
 }
 
+function recordRecall(state, ref, entry, mode, chars) {
+  if (!state || typeof ref !== 'string' || !ref) return;
+  if (!isPlainObject(state.recallStats)) state.recallStats = {};
+  const key = ref.slice(0, 48);
+  let row = state.recallStats[key];
+  if (!isPlainObject(row)) {
+    row = state.recallStats[key] = {
+      ref: key, tool: (entry && entry.tool) || 'tool', count: 0, chars: 0, searches: 0, lastAt: 0,
+      via: { full: 0, query: 0, search: 0 },
+    };
+  }
+  if (!isPlainObject(row.via)) row.via = { full: 0, query: 0, search: 0 };
+  if (mode === 'search') {
+    row.searches = safeNumber(row.searches) + 1;
+  } else {
+    const used = Math.max(0, safeNumber(chars));
+    row.count = safeNumber(row.count) + 1;
+    row.chars = safeNumber(row.chars) + used;
+    state.totals.recalls = safeNumber(state.totals.recalls) + 1;
+    state.totals.recallChars = safeNumber(state.totals.recallChars) + used;
+  }
+  row.via[mode] = safeNumber(row.via[mode]) + 1;
+  row.lastAt = Date.now();
+  schedulePersist();
+}
+
+function lineNumberAt(text, at) {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < at; i = text.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+function searchRefs(state, args) {
+  const query = args && typeof args.query === 'string' ? args.query.trim() : '';
+  if (!query) return 'search 需要 query（要搜索的关键词）。';
+  const maxChars = Math.max(200, Math.min(3500, Number(state.maxRecallChars) || 3000));
+  const rawLimit = Number.isFinite(Number(args.hits)) ? args.hits : args.limit;
+  const limit = Number.isFinite(Number(rawLimit)) ? Math.max(1, Math.min(12, Math.floor(Number(rawLimit)))) : 6;
+  const needle = query.toLowerCase();
+  const found = [];
+  for (const [ref, entry] of state.refs.entries()) {
+    if (!entry || typeof entry.text !== 'string') continue;
+    const text = entry.text;
+    const haystack = text.toLowerCase();
+    const hits = [];
+    let count = 0;
+    let from = 0;
+    while (count < 999) {
+      const at = haystack.indexOf(needle, from);
+      if (at < 0) break;
+      count++;
+      if (hits.length < 2) hits.push(at);
+      from = at + Math.max(1, needle.length);
+    }
+    if (count > 0) found.push({ ref, entry, text, count, hits });
+  }
+  state.totals.searches = safeNumber(state.totals.searches) + 1;
+  schedulePersist();
+  if (!found.length) {
+    return `没有 ref 命中 query="${query}"（当前缓存 ${state.refs.size} 个可召回 ref）。可以换一个更短的关键词，或直接 recall(ref=...) 看某条原文。`;
+  }
+  found.sort((a, b) => b.count - a.count || a.text.length - b.text.length);
+  const shown = found.slice(0, limit);
+  const lines = [`共 ${found.length} 个 ref 命中 "${query}"，显示前 ${shown.length} 个（完整原文用 action=recall + ref）：`];
+  let used = lines[0].length;
+  for (const item of shown) {
+    const header = `ref=${item.ref} · 工具：${item.entry.tool || '未知'} · 命中 ${item.count} 处 · 原文 ${item.text.length} 字`;
+    if (used + header.length + 12 > maxChars) break;
+    lines.push(header);
+    used += header.length + 1;
+    let recorded = false;
+    for (const at of item.hits) {
+      const lineStart = item.text.lastIndexOf('\n', at - 1) + 1;
+      let lineEnd = item.text.indexOf('\n', at + needle.length);
+      if (lineEnd < 0) lineEnd = item.text.length;
+      const snippet = item.text.slice(lineStart, lineEnd).trim().replace(/\s+/g, ' ').slice(0, 150);
+      const line = `  L${lineNumberAt(item.text, at)} @${at}: ${snippet}`;
+      if (used + line.length > maxChars - 20) break;
+      lines.push(line);
+      used += line.length + 1;
+    }
+    if (!recorded) recordRecall(state, item.ref, item.entry, 'search', 0);
+  }
+  lines.push(`看附近原文：recall(ref=..., query="${query}") 或 recall(ref=..., offset=0, limit=1500)。`);
+  return lines.join('\n').slice(0, maxChars);
+}
+
 function recoverRefFromSession(state, ref, session) {
   if (!session) return null;
   let events = [];
@@ -1062,7 +1399,7 @@ function recoverRefFromSession(state, ref, session) {
   } catch { events = []; }
   const restore = (text, tool, kind, dedupeSaved = 0) => {
     rememberRef(state, ref, text, tool || 'tool', { recovered: true });
-    rememberLedger(state, ref, kind, text.length, dedupeSaved);
+    rememberLedger(state, ref, kind, text.length, dedupeSaved, 0, tool || 'tool');
     return state.refs.get(ref);
   };
   const dedupeKind = isDedupeRef(ref);
@@ -1132,6 +1469,8 @@ function handleTool(args, exec, config) {
       version: VERSION,
       schemaVersion: STATS_SCHEMA,
       enabled: config.enabled,
+      preset: config.preset,
+      paused: state.paused === true,
       activeGroups: activeGroupsFor(state, config),
       hiddenNow: hiddenGroupsFor(state, config).length,
       loadedGroups: [...state.loadedGroups],
@@ -1151,6 +1490,8 @@ function handleTool(args, exec, config) {
         estTokensSaved: summary.savedTokens,
         baseTokens: summary.baseTokens,
         savedPercent: summary.savedPercent,
+        recalls: summary.recalls,
+        searches: summary.searches,
         categories: summary.categories,
       },
       errors: { count: errorCount, last: lastError || undefined },
@@ -1212,35 +1553,147 @@ function handleTool(args, exec, config) {
     if (wanted && !state.refs.has(wanted)) {
       try { recoverRefFromSession(state, wanted, exec?.agent?.session); } catch { /* leave refs intact */ }
     }
-    return recallText(state, args || {});
+    const output = recallText(state, args || {});
+    if (wanted && state.refs.has(wanted)) {
+      const mode = args && typeof args.query === 'string' && args.query.trim() ? 'query' : 'full';
+      recordRecall(state, wanted, state.refs.get(wanted), mode, output.length);
+    }
+    return output;
   }
-  return '未知 action。可用：status（请求级节省统计）、list（隐藏工具组）、load/unload（加载/卸载组或工具）、recall（取回压缩/去重原文）。';
+  if (action === 'search') {
+    state.maxRecallChars = config.maxRecallChars;
+    return searchRefs(state, args || {});
+  }
+  return '未知 action。可用：status（请求级节省统计）、list（隐藏工具组）、load/unload（加载/卸载组或工具）、recall（取回压缩/去重原文）、search（在已压缩原文里搜关键词）。';
 }
 
 const TOOL_DESCRIPTION =
   '省 Token 管家：查看真实请求级节省、按需加载/卸载工具组、取回被压缩/去重结果的完整原文。' +
   'action: status=请求级实测统计；list=当前隐藏的工具组；load/unload + groups=[组名、工具名或 "all"]=在下个模型步启用/隐藏该组（组：cua、subagent、acp、goals、jobs、qq、vision、imagegen、ai、schedule、plugin、workflow、meme、mcpres、purge、worktree、remote、webmcp；其他 MCP server 自动按 mcp:<server> 分组）；' +
-  'recall + ref=取回工具结果原文（可选 offset、limit、query 关键词）；压缩/去重标记里带有 ref，完整原文不进入模型请求但可由 recall 精确取回。';
+  'recall + ref=取回工具结果原文（可选 offset、limit、query 关键词）；search + query=在所有已压缩原文中搜索关键词（可选 limit）；压缩/去重标记里带有 ref，完整原文不进入模型请求但可由 recall 精确取回。';
 
 const TOOL_PARAMETERS = {
   type: 'object',
   properties: {
-    action: { type: 'string', enum: ['status', 'list', 'load', 'unload', 'recall'], description: '操作' },
+    action: { type: 'string', enum: ['status', 'list', 'load', 'unload', 'recall', 'search'], description: '操作' },
     groups: { type: 'array', items: { type: 'string' }, description: 'load/unload 时的组名或工具名' },
     ref: { type: 'string', description: 'recall 时结果消息里的 ref' },
     offset: { type: 'integer', minimum: 0, description: 'recall 起始字符偏移' },
     limit: { type: 'integer', minimum: 1, maximum: 3500, description: 'recall 返回字符数' },
-    query: { type: 'string', description: 'recall 时按关键词搜索' },
+    query: { type: 'string', description: 'recall 时定位关键词；search 时必填' },
+    hits: { type: 'integer', minimum: 1, maximum: 12, description: 'search 最多显示几个命中的 ref' },
   },
   required: ['action'],
   additionalProperties: false,
 };
+
+const TOGGLE_KEYS = new Set([
+  'hideToolGroups', 'compactResults', 'compactArgs', 'stripIdleReasoning',
+  'autoActivate', 'dedupeResults', 'groupMcpServers',
+]);
+
+function persistPrefsFromConfig(cfg) {
+  storedPrefs = { preset: cfg.preset, rules: normalizeRules(cfg.rules), loaded: true };
+}
+
+function sendJson(response, status, payload) {
+  const body = JSON.stringify(payload);
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  response.end(body);
+}
+
+async function readJsonBody(request, maxBytes = 65536) {
+  if (request && isPlainObject(request.body)) return request.body;
+  if (!request || typeof request.on !== 'function') return {};
+  return await new Promise((resolve, reject) => {
+    let bytes = 0;
+    const chunks = [];
+    request.on('data', (chunk) => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      bytes += buffer.length;
+      if (bytes > maxBytes) {
+        reject(new Error('request-too-large'));
+        if (typeof request.destroy === 'function') request.destroy();
+        return;
+      }
+      chunks.push(buffer);
+    });
+    request.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('invalid-json'));
+      }
+    });
+    request.on('error', () => reject(new Error('request-error')));
+  });
+}
+
+async function handleControlRequest(request, cfg, ctx) {
+  const body = await readJsonBody(request);
+  const action = typeof body.action === 'string' ? body.action : '';
+  if (action === 'preset') {
+    const preset = typeof body.preset === 'string' ? body.preset : '';
+    if (!applyPresetToConfig(cfg, preset)) throw new Error('invalid-preset');
+    persistPrefsFromConfig(cfg);
+    syncAllAgents(activeCtx || ctx, cfg);
+  } else if (action === 'pause') {
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
+    if (!sessionId || sessionId.length > MAX_SESSION_ID_CHARS) throw new Error('invalid-session');
+    const state = sessionState(sessionId);
+    state.paused = body.paused !== false;
+    syncAllAgents(activeCtx || ctx, cfg);
+  } else if (action === 'rules') {
+    if (!Array.isArray(body.rules)) throw new Error('invalid-rules');
+    cfg.rules = normalizeRules(body.rules);
+    persistPrefsFromConfig(cfg);
+  } else if (action === 'toggle') {
+    const key = typeof body.key === 'string' ? body.key : '';
+    if (!TOGGLE_KEYS.has(key) || typeof body.value !== 'boolean') throw new Error('invalid-toggle');
+    cfg[key] = body.value;
+    if (key === 'hideToolGroups') syncAllAgents(activeCtx || ctx, cfg);
+  } else {
+    throw new Error('unknown-action');
+  }
+  // Control changes must survive a hard power loss right after the click.
+  if (persistLoaded) flushPersist();
+  else schedulePersist();
+  return { ok: true, payload: buildStatsPayload(cfg) };
+}
 
 function registerStatsRoute(ctx, cfg) {
   if (typeof ctx.inject !== 'function') return;
   try {
     ctx.inject(['webServer'], (webCtx) => {
       if (!webCtx || !webCtx.webServer || typeof webCtx.webServer.register !== 'function') return;
+      const controlRoute = {
+        kind: 'exact',
+        path: '/token-saver/control',
+        auth: 'required',
+        async handler(request, response) {
+          try {
+            const method = String(request?.method || 'GET').toUpperCase();
+            if (method !== 'POST') {
+              response.writeHead(405, { allow: 'POST' });
+              response.end();
+              return;
+            }
+            const result = await handleControlRequest(request, cfg, ctx);
+            sendJson(response, 200, result);
+          } catch (error) {
+            const message = String(error?.message || error);
+            const status = message === 'request-too-large' ? 413 : 400;
+            try {
+              sendJson(response, status, { ok: false, error: message.slice(0, 80) });
+            } catch { /* connection already closed */ }
+          }
+        },
+      };
       const route = {
         kind: 'exact',
         path: '/token-saver/stats',
@@ -1272,7 +1725,10 @@ function registerStatsRoute(ctx, cfg) {
           }
         },
       };
-      const install = () => webCtx.webServer.register(route);
+      const install = () => {
+        webCtx.webServer.register(route);
+        webCtx.webServer.register(controlRoute);
+      };
       if (typeof webCtx.effect === 'function') {
         webCtx.effect(install, 'token-saver: /token-saver/stats');
       } else {
@@ -1371,7 +1827,7 @@ function syncAgentRestriction(ctx, agent, cfg, knownState) {
     }
   } catch { /* best effort schema estimate */ }
   state.toolSchemaChars = schemaMap;
-  if (!cfg || cfg.enabled === false || cfg.hideToolGroups === false) {
+  if (!cfg || cfg.enabled === false || cfg.hideToolGroups === false || state.paused === true) {
     disposeAgentRestriction(agent);
     return;
   }
@@ -1437,6 +1893,7 @@ function compactSurfacePreStep(payload, cfg, meter) {
   preStepBusy.add(session);
   try {
     const state = sessionState(sessionIdOf(payload.agent));
+    if (state.paused) return;
     const pairs = [];
     for (const seq of nodeSeqs) {
       let event;
@@ -1493,7 +1950,15 @@ function compactSurfacePreStep(payload, cfg, meter) {
         const myIndex = blockIndex++;
         const originKey = `${typeof msg.id === 'string' && msg.id ? msg.id : `seq:${seq}`}:${myIndex}`;
         const raw = block.text;
-        const compactionEnabled = cfg.compactResults !== false;
+        const rule = ruleDecision(cfg, toolName, raw);
+        // `never` means this tool's results are part of the request and must
+        // stay byte-for-byte intact: no compaction, no dedupe, no seed.
+        if (rule === 'never') {
+          newContent.push(block);
+          continue;
+        }
+        const forceCompact = rule === 'always';
+        const compactionEnabled = forceCompact || cfg.compactResults !== false;
         // With compactResults:false neither normalization nor minification is
         // applied at all: dedupe compares the untouched raw strings.
         let text = raw;
@@ -1501,7 +1966,9 @@ function compactSurfacePreStep(payload, cfg, meter) {
           text = normalizeText(raw);
           text = maybeMinifyJson(text, cfg.jsonMinifyThreshold);
         }
-        const info = compactionEnabled ? compactToolText(text, tier, cfg) : null;
+        const info = forceCompact
+          ? compactToolText(text, tier, forcedCompactionConfig(cfg, tier, text.length))
+          : (compactionEnabled ? compactToolText(text, tier, cfg) : null);
         const textBlocks = msg.content.filter((b) => b && b.type === 'text').length;
         const idBase = typeof msg.id === 'string' && msg.id ? msg.id : `${toolName || 'tool'}-${hashText(raw)}`;
         let compactRef = '';
@@ -1557,6 +2024,7 @@ function compactSurfacePreStep(payload, cfg, meter) {
           after += replacement.length;
           if (pendingRef) {
             if (usedDedupe) pendingRef.dedupeCharsSaved = dedupCharsSaved;
+            pendingRef.savedChars = Math.max(0, raw.length - replacement.length);
             pendingRefs.push(pendingRef);
           }
           if (dedupeEligible && text && !dedupeEntry) {
@@ -1606,7 +2074,7 @@ function compactSurfacePreStep(payload, cfg, meter) {
         const kind = item.kind === 'dedupe' ? 'dedupe' : 'compact';
         const dedupeSaved = kind === 'dedupe' ? safeNumber(item.dedupeCharsSaved) : 0;
         rememberRef(state, item.ref, item.text, item.tool, { dedupeCharsSaved: dedupeSaved });
-        rememberLedger(state, item.ref, kind, item.text.length, dedupeSaved);
+        rememberLedger(state, item.ref, kind, item.text.length, dedupeSaved, item.savedChars || 0, item.tool || 'tool');
       }
       for (const item of pendingSeen) registerDedupeSeen(state, item.key, item.entry);
     }
@@ -1617,6 +2085,7 @@ function compactSurfacePreStep(payload, cfg, meter) {
 
 function recordRequest(options, state, cfg) {
   if (!state || !options || typeof options !== 'object') return null;
+  if (state.paused === true) return null;
   const at = Date.now();
   const messages = Array.isArray(options.messages) ? options.messages : [];
   const sentTextChars = textSizeOfMessages(messages);
@@ -1716,6 +2185,19 @@ function recordRequest(options, state, cfg) {
   state.totals.compacted += compactedResults;
   state.totals.dedupedResults += dedupedResults;
   state.totals.dedupCharsSaved += Math.min(resultsSaved, dedupCharsSaved);
+  // Daily rollup: only request/character aggregates are kept (never content).
+  if (!isPlainObject(state.daily)) state.daily = {};
+  const dayKey = localDateKey(at);
+  let day = state.daily[dayKey];
+  if (!isPlainObject(day)) day = state.daily[dayKey] = { requests: 0, savedChars: 0, baseChars: 0 };
+  day.requests = safeNumber(day.requests) + 1;
+  day.savedChars = safeNumber(day.savedChars) + savedChars;
+  day.baseChars = safeNumber(day.baseChars) + baseChars;
+  const dayKeys = Object.keys(state.daily).sort();
+  while (dayKeys.length > MAX_DAILY_DAYS) {
+    const oldest = dayKeys.shift();
+    if (oldest) delete state.daily[oldest];
+  }
   schedulePersist();
   return item;
 }
@@ -1736,8 +2218,20 @@ async function onPreStep(payload, next, cfg, ctx) {
 }
 
 export function apply(ctx, config) {
-  const cfg = normalizeConfig(config);
+  const rawConfig = config && typeof config === 'object' ? config : {};
+  let cfg = normalizeConfig(rawConfig);
   ensureStatsLoaded();
+  // UI choices are persisted inside token-saver-stats.json. When present they
+  // are the user's latest intent and win over static plugin config; a fresh
+  // install with no prefs uses config as before.
+  if (isPlainObject(storedPrefs) && storedPrefs.loaded === true) {
+    const merged = { ...rawConfig };
+    if (storedPrefs.preset && PRESETS[storedPrefs.preset]) merged.preset = storedPrefs.preset;
+    if (Array.isArray(storedPrefs.rules)) merged.rules = storedPrefs.rules;
+    cfg = normalizeConfig(merged);
+  }
+  activeConfig = cfg;
+  activeCtx = ctx;
   const tool = {
     name: 'token_saver',
     description: TOOL_DESCRIPTION,
@@ -1811,7 +2305,11 @@ export const __testing = {
   DEFAULTS, GROUPS, groupFor, groupListForState, dynamicGroupForTool, parseMcpTool, mcpGroupId,
   activeGroupsFor, hiddenGroupsFor, normalizeConfig, handleTool, sessionState,
   normalizeText, maybeMinifyJson, compactToolText, recordRequest, onPostExecute, onPreStep, syncAgentRestriction, syncAllAgents,
-  compactSurfacePreStep,
+  compactSurfacePreStep, searchRefs, recordRecall, normalizeRules, ruleDecision, applyPresetToConfig,
+  forcedCompactionConfig, handleControlRequest, readJsonBody, sanitizeDaily, sanitizeRecallStats,
+  PRESETS, PRESET_KEYS, PRESET_NAMES, RULE_MODES, RULE_TARGETS, pairThinkChars: null,
+  storedPrefs: () => storedPrefs,
+  activeConfig: () => activeConfig,
   reset: () => {
     sessions.clear();
     errorCount = 0;
@@ -1820,6 +2318,9 @@ export const __testing = {
     persistLoaded = false;
     legacyStatsLoaded = false;
     legacySummary = null;
+    storedPrefs = null;
+    activeConfig = null;
+    activeCtx = null;
     persistFile = persistOverride;
     preStepBusy = new WeakSet();
     agentRestrictions = new WeakMap();

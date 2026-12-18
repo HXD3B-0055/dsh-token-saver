@@ -1,5 +1,5 @@
 /**
- * DSH Token Saver client (v2.0.1)
+ * DSH Token Saver client (v2.1.0)
  * Full-width bilingual token savings dashboard: six KPI cards, a three-column
  * workspace (session list, selected session detail, global insights) and
  * responsive fallbacks. All charts are inline SVG/CSS; no external dependencies.
@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useEffect, useRef, useCallback } = React;
     const API_URL = '/token-saver/stats';
+    const CONTROL_URL = '/token-saver/control';
     const REFRESH_INTERVAL_MS = 4000;
     const FETCH_TIMEOUT_MS = 10000;
     const LANG_STORAGE_KEY = 'dsh-token-saver-lang';
@@ -253,7 +254,7 @@ window.__ModuleLoader__.load({
       'error.banner': ['刷新失败：{message}', 'Refresh failed: {message}'],
       'error.retryAgain': ['再试一次', 'Try again'],
       'error.retryAgainAria': ['再次刷新统计数据', 'Try loading stats again'],
-      'err.http404': ['当前 DSH 仍在运行旧版 Token Saver（统计接口 404）。请重启 DSH 加载 v2.0.1 后再打开看板。', 'DSH is still running an older Token Saver (stats endpoint returned 404). Restart DSH to load v2.0.1, then reopen the dashboard.'],
+      'err.http404': ['当前 DSH 仍在运行旧版 Token Saver（统计接口 404）。请重启 DSH 加载最新版本后再打开看板。', 'DSH is still running an older Token Saver (stats endpoint returned 404). Restart DSH to load the latest version, then reopen the dashboard.'],
       'err.http': ['统计接口返回 HTTP {status}。', 'The stats endpoint returned HTTP {status}.'],
       'err.timeout': ['请求超时：统计接口在 10 秒内没有响应。', 'Request timed out: the stats endpoint did not respond within 10 seconds.'],
       'err.network': ['无法连接统计服务，请确认 DSH 仍在运行。', 'Could not reach the stats service. Check that DSH is still running.'],
@@ -264,6 +265,62 @@ window.__ModuleLoader__.load({
       'empty.action': ['立即刷新', 'Refresh now'],
       'footer.product': ['省 Token 管家 v{version} · 本地估算与统计', 'Token Saver v{version} · Local estimates and stats'],
       'footer.note': ['数据只存在本机 · 每 4 秒自动刷新 · 数值为估算记录，实际用量以模型 usage 为准', 'Data stays on this device · Auto-refreshes every 4s · Estimates only; actual usage comes from model usage'],
+      'controls.title': ['压缩档位', 'Compression preset'],
+      'controls.light': ['轻度', 'Light'],
+      'controls.standard': ['标准', 'Standard'],
+      'controls.aggressive': ['激进', 'Aggressive'],
+      'controls.lightHint': ['只压超长内容，改动最少', 'Only very long content, fewest changes'],
+      'controls.standardHint': ['平衡省量与保真（推荐）', 'Balanced savings and fidelity (recommended)'],
+      'controls.aggressiveHint': ['更省，但旧输出保留更少', 'Saves more, keeps less of old output'],
+      'controls.pause': ['暂停本会话压缩', 'Pause for this session'],
+      'controls.resume': ['恢复本会话压缩', 'Resume for this session'],
+      'controls.pausedBadge': ['本会话已暂停：只记录观察，不改上下文、不隐藏工具', 'Paused for this session: observation only, no context rewriting or tool hiding'],
+      'controls.saved': ['已保存并立即生效（助手通道同步新的上下文策略）', 'Saved and active immediately (tool lanes pick up the new policy)'],
+      'controls.saving': ['保存中…', 'Saving…'],
+      'controls.error': ['设置失败：{message}', 'Setting failed: {message}'],
+      'controls.aria': ['压缩设置', 'Compression settings'],
+      'rules.title': ['自定义规则', 'Custom rules'],
+      'rules.sub': ['永不压缩某个工具/文本；或强制压缩指定内容。规则保存在本机，重启后仍生效。', 'Never compress a tool/text, or always compact matching content. Rules stay on this device across restarts.'],
+      'rules.mode.never': ['永不压缩', 'Never'],
+      'rules.mode.always': ['强制压缩', 'Always'],
+      'rules.target.tool': ['工具名', 'Tool'],
+      'rules.target.text': ['包含文本', 'Text'],
+      'rules.target.regex': ['正则表达式', 'Regex'],
+      'rules.placeholder': ['输入工具名 / 文本片段 / 正则…', 'Tool name, text fragment, or regex…'],
+      'rules.add': ['添加规则', 'Add rule'],
+      'rules.remove': ['删除', 'Remove'],
+      'rules.empty': ['还没有规则。比如：工具名 web_search 永不压缩，或包含「密码」的文本永不压缩。', 'No rules yet. Example: never compress the web_search tool, or any text containing “password.”'],
+      'rules.need': ['先填写要匹配的内容。', 'Enter something to match first.'],
+      'rules.limit': ['最多保存 50 条规则。', 'Up to 50 rules can be saved.'],
+      'rules.badRegex': ['正则表达式无效：{message}', 'Invalid regular expression: {message}'],
+      'rules.saved': ['规则已保存', 'Rules saved'],
+      'requests.prev': ['上一页', 'Previous'],
+      'requests.next': ['下一页', 'Next'],
+      'requests.page': ['第 {page} / {pages} 页', 'Page {page} of {pages}'],
+      'requests.range': ['显示第 {from}–{to} 条，共 {total} 条', 'Showing {from}–{to} of {total}'],
+      'requests.latestOnly': ['最近 8 次请求', 'Latest 8 requests'],
+      'bill.title': ['每日节省账单', 'Daily savings ledger'],
+      'bill.sub': ['最近 7 天每天真实记录的估算节省字符与请求数，今天的数据会随使用继续增加。', 'Estimated saved characters and request count recorded for each of the last 7 days. Today keeps growing as you work.'],
+      'bill.today': ['今天', 'Today'],
+      'bill.week': ['最近 7 天', 'Last 7 days'],
+      'bill.price': ['输入 Token 单价（元 / 百万）', 'Input price (CNY / million tokens)'],
+      'bill.saved': ['估算省下', 'Estimated saved'],
+      'bill.empty': ['还没有每日记录，发一条消息后就会出现。', 'No daily records yet. Send a message and today’s row appears.'],
+      'bill.note': ['只是按输入单价做的参考估算，真实费用以模型账单为准。', 'Reference estimate from input price only; actual billing comes from your model provider.'],
+      'recall.title': ['省下的内容都去哪了', 'What happened to saved content'],
+      'recall.sub': ['原文没有删除：模型需要时通过 search / recall 取回，这里记录真实召回统计。', 'Original text is not deleted: the model can search or recall it on demand. These are the real recall counters.'],
+      'recall.calls': ['召回次数', 'Recalls'],
+      'recall.chars': ['取回字符', 'Chars recalled'],
+      'recall.searches': ['关键词搜索', 'Searches'],
+      'recall.empty': ['还没有召回记录。说明模型目前不需要回看旧内容，省下的就是净省的。', 'No recalls yet. The model has not needed to look back, so the savings are net savings.'],
+      'recall.top': ['最常被召回的工具', 'Most recalled tools'],
+      'recall.unknown': ['未知工具', 'Unknown tool'],
+      'waste.title': ['最占输入的来源', 'Largest input sources'],
+      'waste.sub': ['按工具汇总被压缩过的原始文本大小（估算节省的字符）。', 'Original text size compacted per tool (estimated saved characters).'],
+      'waste.empty': ['还没有压缩记录。', 'Nothing compacted yet.'],
+      'waste.items': ['{count} 次 · 省 {saved}', '{count}× · saved {saved}'],
+      'insights.title': ['检索与明细', 'Search & detail'],
+      'insights.sub': ['请求记录支持翻页；会话列表支持搜索；下方还有每日账单、自定义规则与工具来源。', 'Request history is paginated, conversations are searchable, and below you will find the daily ledger, custom rules, and top input sources.'],
       'fallback.sessionTitle': ['会话 {id}', 'Session {id}'],
       'fallback.untitled': ['未命名', 'Untitled'],
       'fallback.modelPending': ['等待下次请求记录', 'Waiting for the next request'],
@@ -889,6 +946,31 @@ window.__ModuleLoader__.load({
       return normalizePayload(json);
     }
 
+    async function postControl(body) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => { try { controller.abort(); } catch (err) { /* ignore */ } }, FETCH_TIMEOUT_MS);
+      try {
+        let response;
+        try {
+          response = await fetch(CONTROL_URL, {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+            headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}),
+          });
+        } catch (err) {
+          throw new Error(err && err.name === 'AbortError' ? translate(readStoredLanguage(), 'err.timeout') : translate(readStoredLanguage(), 'err.network'));
+        }
+        let json = null;
+        try { json = await response.json(); } catch (err) { json = null; }
+        if (!response || !response.ok || !json || json.ok !== true) {
+          const detail = json && typeof json.error === 'string' ? json.error : `HTTP ${response ? response.status : 0}`;
+          throw new Error(detail);
+        }
+        return json.payload ? normalizePayload(json.payload) : null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function errorFromException(err, timedOut) {
       if (timedOut) return { key: 'err.timeout' };
       const code = err && err.code;
@@ -1267,9 +1349,14 @@ window.__ModuleLoader__.load({
 
     function RequestsTable({ session, lang, t, totalRequests }) {
       const history = Array.isArray(session.history) ? session.history.filter((item) => item && typeof item === 'object') : [];
-      const rows = history.slice(-8).reverse();
+      const PAGE_SIZE = 8;
+      const pages = Math.max(1, Math.ceil(history.length / PAGE_SIZE));
+      const [page, setPage] = useState(0);
+      useEffect(() => { setPage(0); }, [session.id]);
+      const safePage = Math.max(0, Math.min(page, pages - 1));
+      const rows = history.slice().reverse().slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
       const sub = rows.length
-        ? t('table.sub', { count: fmt(rows.length, lang) })
+        ? `${t('table.sub', { count: fmt(rows.length, lang) })} · ${t('requests.range', { from: fmt(safePage * PAGE_SIZE + 1, lang), to: fmt(safePage * PAGE_SIZE + rows.length, lang), total: fmt(history.length, lang) })}`
         : t('table.subEmpty');
       const anyDedup = rows.some((row) => dedupOf(row).active);
       const columns = ['time', 'rate', 'saved', 'tools', 'results'];
@@ -1278,7 +1365,18 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'dts-card dts-table-card' },
         h(PanelHead, {
           icon: 'file', color: COLORS.dedupe, title: t('table.title'), sub,
-          action: h('span', { className: 'dts-count-chip' }, t('table.total', { count: fmt(totalRequests, lang) })),
+          action: h('div', { className: 'dts-table-actions' },
+            h('span', { className: 'dts-count-chip' }, t('table.total', { count: fmt(totalRequests, lang) })),
+            pages > 1 ? h('div', { className: 'dts-pager' },
+              h('button', {
+                type: 'button', className: 'dts-btn dts-btn-ghost dts-pager-btn', disabled: safePage <= 0,
+                onClick: () => setPage(Math.max(0, safePage - 1)), 'aria-label': t('requests.prev'),
+              }, `‹ ${t('requests.prev')}`),
+              h('span', { className: 'dts-pager-label' }, t('requests.page', { page: fmt(safePage + 1, lang), pages: fmt(pages, lang) })),
+              h('button', {
+                type: 'button', className: 'dts-btn dts-btn-ghost dts-pager-btn', disabled: safePage >= pages - 1,
+                onClick: () => setPage(Math.min(pages - 1, safePage + 1)), 'aria-label': t('requests.next'),
+              }, `${t('requests.next')} ›`)) : null),
         }),
         rows.length ? h('div', { className: 'dts-table-wrap', tabIndex: 0, role: 'region', 'aria-label': t('table.title') },
           h('table', { className: 'dts-table', 'aria-label': t('table.caption', { count: fmt(rows.length, lang) }) },
@@ -1422,6 +1520,160 @@ window.__ModuleLoader__.load({
               h('small', null, item.note))))));
     }
 
+    function ControlBar({ config, session, t, busy, message, error, onControl }) {
+      const cfg = config && typeof config === 'object' ? config : {};
+      const preset = ['light', 'standard', 'aggressive'].includes(cfg.preset) ? cfg.preset : 'standard';
+      const paused = !!(session && session.paused);
+      const presets = [
+        { key: 'light', icon: 'shield' },
+        { key: 'standard', icon: 'gauge' },
+        { key: 'aggressive', icon: 'bolt' },
+      ];
+      return h('section', { className: 'dts-card dts-controls', 'aria-label': t('controls.aria') },
+        h('div', { className: 'dts-controls-main' },
+          h('div', { className: 'dts-controls-head' },
+            h('span', { className: 'dts-controls-icon', 'aria-hidden': 'true' }, h(Icon, { name: 'bolt', size: 16 })),
+            h('div', null,
+              h('h2', { className: 'dts-controls-title' }, t('controls.title')),
+              h('p', { className: 'dts-controls-sub' }, t(`controls.${preset}Hint`))),
+            h('div', { className: 'dts-seg', role: 'group', 'aria-label': t('controls.title') },
+              presets.map((item) => h('button', {
+                key: item.key, type: 'button', disabled: busy,
+                className: `dts-seg-btn${preset === item.key ? ' is-active' : ''}`,
+                title: t(`controls.${item.key}Hint`), 'aria-pressed': preset === item.key,
+                onClick: () => onControl({ action: 'preset', preset: item.key }),
+              }, h(Icon, { name: item.icon, size: 14 }), h('span', null, t(`controls.${item.key}`))))))),
+        h('div', { className: 'dts-controls-side' },
+          h('button', {
+            type: 'button', disabled: busy || !session,
+            className: `dts-btn dts-pause-btn${paused ? ' is-paused' : ''}`,
+            'aria-pressed': paused,
+            onClick: () => session && onControl({ action: 'pause', sessionId: session.id, paused: !paused }),
+          }, h(Icon, { name: paused ? 'bolt' : 'clock', size: 15 }), h('span', null, paused ? t('controls.resume') : t('controls.pause'))),
+          paused ? h('p', { className: 'dts-controls-paused' }, t('controls.pausedBadge')) : null,
+          message ? h('p', { className: 'dts-controls-msg', role: 'status' }, message) : null,
+          !message && busy ? h('p', { className: 'dts-controls-msg' }, t('controls.saving')) : null,
+          !message && !busy && error ? h('p', { className: 'dts-controls-msg is-error', role: 'alert' }, t('controls.error', { message: error })) : null));
+    }
+
+    function RulesCard({ config, t, busy, onControl }) {
+      const cfg = config && typeof config === 'object' ? config : {};
+      const rules = Array.isArray(cfg.rules) ? cfg.rules.filter((item) => item && typeof item === 'object') : [];
+      const [mode, setMode] = useState('never');
+      const [target, setTarget] = useState('tool');
+      const [value, setValue] = useState('');
+      const [localError, setLocalError] = useState('');
+      const addRule = async () => {
+        setLocalError('');
+        const clean = value.trim();
+        if (!clean) { setLocalError(t('rules.need')); return; }
+        if (rules.length >= 50) { setLocalError(t('rules.limit')); return; }
+        if (target === 'regex') {
+          try { new RegExp(clean, 'i'); } catch (error) { setLocalError(t('rules.badRegex', { message: String(error && error.message || error).slice(0, 60) })); return; }
+        }
+        const ok = await onControl({ action: 'rules', rules: [...rules.map((r) => ({ id: r.id, mode: r.mode, target: r.target, value: r.value, enabled: r.enabled !== false })), { mode, target, value: clean, enabled: true }] });
+        if (ok) setValue('');
+      };
+      const removeRule = (index) => onControl({ action: 'rules', rules: rules.filter((_, i) => i !== index).map((r) => ({ id: r.id, mode: r.mode, target: r.target, value: r.value, enabled: r.enabled !== false })) });
+      return h('section', { className: 'dts-card dts-rules' },
+        h(PanelHead, { icon: 'shield', color: COLORS.blue, title: t('rules.title'), sub: t('rules.sub') }),
+        h('div', { className: 'dts-rule-form' },
+          h('select', { className: 'dts-select', value: mode, onChange: (event) => setMode(event.target.value), 'aria-label': t('rules.mode.never') },
+            h('option', { value: 'never' }, t('rules.mode.never')), h('option', { value: 'always' }, t('rules.mode.always'))),
+          h('select', { className: 'dts-select', value: target, onChange: (event) => setTarget(event.target.value), 'aria-label': t('rules.target.tool') },
+            h('option', { value: 'tool' }, t('rules.target.tool')), h('option', { value: 'text' }, t('rules.target.text')), h('option', { value: 'regex' }, t('rules.target.regex'))),
+          h('input', {
+            className: 'dts-input', type: 'text', value, maxLength: 200, placeholder: t('rules.placeholder'),
+            onChange: (event) => setValue(event.target.value),
+            onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); addRule(); } },
+          }),
+          h('button', { type: 'button', className: 'dts-btn dts-btn-primary', disabled: busy, onClick: addRule }, t('rules.add'))),
+        localError ? h('p', { className: 'dts-rules-error', role: 'alert' }, localError) : null,
+        rules.length
+          ? h('ul', { className: 'dts-rule-list' }, rules.map((rule, index) => h('li', { key: rule.id || index, className: 'dts-rule-item' },
+            h('span', { className: `dts-rule-mode is-${rule.mode}` }, t(`rules.mode.${rule.mode}`)),
+            h('span', { className: 'dts-rule-target' }, t(`rules.target.${rule.target}`)),
+            h('code', { className: 'dts-rule-value', title: rule.value }, rule.value),
+            h('button', { type: 'button', className: 'dts-rule-remove', disabled: busy, onClick: () => removeRule(index), 'aria-label': t('rules.remove') }, '×'))))
+          : h('p', { className: 'dts-panel-empty' }, t('rules.empty')));
+    }
+
+    function BillCard({ daily, overall, lang, t }) {
+      const rows = Array.isArray(daily) ? daily.filter((item) => item && typeof item.date === 'string') : [];
+      const byDate = new Map(rows.map((item) => [item.date, item]));
+      const today = new Date();
+      const days = [];
+      for (let i = 6; i >= 0; i -= 1) {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const row = byDate.get(key) || { date: key, requests: 0, savedChars: 0, baseChars: 0 };
+        days.push(row);
+      }
+      const maxSaved = Math.max(1, ...days.map((row) => asNumber(row.savedChars)));
+      const todayRow = days[days.length - 1];
+      const weekSaved = days.reduce((sum, row) => sum + asNumber(row.savedChars), 0);
+      const [price, setPrice] = useState(() => {
+        try { const saved = window.localStorage.getItem('dsh-token-saver-price'); return saved !== null && hasFinite(Number(saved)) ? String(saved) : '2'; } catch { return '2'; }
+      });
+      const unit = Math.max(0, Number(price) || 0);
+      const savePrice = (next) => { setPrice(next); try { window.localStorage.setItem('dsh-token-saver-price', String(next)); } catch { /* storage may be unavailable */ } };
+      const money = (chars) => `¥${((chars / 4) / 1e6 * unit).toFixed(2)}`;
+      return h('section', { className: 'dts-card dts-bill' },
+        h(PanelHead, { icon: 'coins', color: COLORS.results, title: t('bill.title'), sub: t('bill.sub') }),
+        h('div', { className: 'dts-bill-summary' },
+          h('div', { className: 'dts-bill-stat' },
+            h('span', { className: 'dts-mini-eyebrow' }, t('bill.today')),
+            h('strong', null, fmt(Math.round(asNumber(todayRow.savedChars) / 4), lang)), h('small', null, ' Tokens'),
+            h('p', null, `${t('bill.saved')} ${money(asNumber(todayRow.savedChars))} · ${t('bill.today')} ${fmt(asNumber(todayRow.requests), lang)} 次请求`)),
+          h('div', { className: 'dts-bill-stat' },
+            h('span', { className: 'dts-mini-eyebrow' }, t('bill.week')),
+            h('strong', null, fmt(Math.round(weekSaved / 4), lang)), h('small', null, ' Tokens'),
+            h('p', null, `${t('bill.saved')} ${money(weekSaved)}`)),
+          h('label', { className: 'dts-bill-price' },
+            h('span', null, t('bill.price')),
+            h('input', {
+              type: 'number', min: 0, step: 0.1, inputMode: 'decimal', value: price,
+              onChange: (event) => savePrice(event.target.value),
+            }))),
+        rows.length || weekSaved > 0
+          ? h('div', { className: 'dts-bill-bars' }, days.map((row, index) => h('div', { key: row.date, className: 'dts-bill-col', title: `${row.date} · ${fmt(asNumber(row.savedChars), lang)} chars · ${fmt(asNumber(row.requests), lang)} req` },
+            h('span', { className: 'dts-bill-col-value' }, row.savedChars > 0 ? compact(Math.round(row.savedChars / 4), lang) : '—'),
+            h('div', { className: 'dts-bill-col-track' }, h('span', { className: 'dts-bill-col-bar', style: { height: `${Math.max(row.savedChars > 0 ? 6 : 0, Math.round(asNumber(row.savedChars) / maxSaved * 100))}%` } })),
+            h('span', { className: `dts-bill-col-label${index === 6 ? ' is-today' : ''}` }, row.date.slice(5)))))
+          : h('p', { className: 'dts-panel-empty' }, t('bill.empty')),
+        h('p', { className: 'dts-bill-note' }, t('bill.note')));
+    }
+
+    function RecallCard({ overall, topRecalled, lang, t }) {
+      const totals = overall || {};
+      const items = Array.isArray(topRecalled) ? topRecalled.filter((item) => item && typeof item === 'object').slice(0, 5) : [];
+      return h('section', { className: 'dts-card dts-recall' },
+        h(PanelHead, { icon: 'search', color: COLORS.tools, title: t('recall.title'), sub: t('recall.sub') }),
+        h('div', { className: 'dts-recall-stats' },
+          h('div', { className: 'dts-recall-stat' }, h('span', null, t('recall.calls')), h('strong', null, fmt(asNumber(totals.recalls), lang))),
+          h('div', { className: 'dts-recall-stat' }, h('span', null, t('recall.chars')), h('strong', null, compact(asNumber(totals.recallChars), lang))),
+          h('div', { className: 'dts-recall-stat' }, h('span', null, t('recall.searches')), h('strong', null, fmt(asNumber(totals.searches), lang)))),
+        items.length ? h('div', { className: 'dts-recall-list' },
+          h('span', { className: 'dts-mini-eyebrow' }, t('recall.top')),
+          items.map((item) => h('div', { key: item.tool, className: 'dts-recall-row' },
+            h('code', null, item.tool), h('span', null, t('recall.calls') + ' ' + fmt(asNumber(item.count), lang)),
+            item.searches > 0 ? h('span', null, t('recall.searches') + ' ' + fmt(asNumber(item.searches), lang)) : null)))
+          : h('p', { className: 'dts-panel-empty' }, t('recall.empty')));
+    }
+
+    function WasteCard({ topWaste, lang, t }) {
+      const items = Array.isArray(topWaste) ? topWaste.filter((item) => item && typeof item === 'object').slice(0, 5) : [];
+      const maxChars = Math.max(1, ...items.map((item) => asNumber(item.chars)));
+      return h('section', { className: 'dts-card dts-waste' },
+        h(PanelHead, { icon: 'layers', color: COLORS.amber, title: t('waste.title'), sub: t('waste.sub') }),
+        items.length ? h('div', { className: 'dts-waste-list' }, items.map((item) => h('div', { key: item.tool, className: 'dts-waste-row' },
+          h('div', { className: 'dts-waste-head' },
+            h('code', null, item.tool || t('recall.unknown')),
+            h('span', null, t('waste.items', { count: fmt(asNumber(item.count), lang), saved: compact(Math.round(asNumber(item.savedChars) / 4), lang) + ' Tokens' }))),
+          h('div', { className: 'dts-waste-track', 'aria-hidden': 'true' }, h('span', { style: { width: `${Math.max(4, Math.round(asNumber(item.chars) / maxChars * 100))}%` } })))))
+          : h('p', { className: 'dts-panel-empty' }, t('waste.empty')));
+    }
+
     function ConfigCard({ config, session, lang, t }) {
       const cfg = config && typeof config === 'object' ? config : {};
       const thresholds = [
@@ -1472,7 +1724,7 @@ window.__ModuleLoader__.load({
 
 
     const CSS = `
-.dts-shell{width:100%;min-width:0;container-type:inline-size}
+.dts-shell{width:100%;min-width:0;height:100%;max-height:100%;min-height:0;flex:1 1 0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;container-type:inline-size}
 .dts-page{
   --dts-bg:var(--dsw-alias-bg-base,#0b1018);
   --dts-card:var(--dsw-alias-bg-layer-1,#111925);
@@ -1484,7 +1736,7 @@ window.__ModuleLoader__.load({
   --dts-track:rgba(148,163,184,.14);
   --dts-green:#22b07d;
   --dts-green-ink:color-mix(in srgb,#12b886 66%,var(--dts-text));
-  box-sizing:border-box;width:100%;max-width:none;margin:0;padding:26px 30px 22px;min-height:100vh;display:flex;flex-direction:column;
+  box-sizing:border-box;width:100%;max-width:none;margin:0;padding:26px 30px 22px;min-height:100%;display:flex;flex-direction:column;
   color:var(--dts-text);background:var(--dts-bg);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
   font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;
@@ -1762,6 +2014,92 @@ window.__ModuleLoader__.load({
 .dts-note h3{color:var(--dts-text2);font-size:11px;font-weight:600;line-height:1.5}
 .dts-note p{margin-top:2px;color:var(--dts-text3);font-size:10.5px;line-height:1.65}
 
+/* v2.1 controls, rules, bill, recall, waste and pager */
+.dts-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 20px;margin-top:16px;padding:14px 18px}
+.dts-controls-main{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;min-width:0;flex:1 1 560px}
+.dts-controls-head{display:flex;align-items:center;gap:10px;min-width:0;flex:0 1 auto}
+.dts-controls-icon{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9px;flex:0 0 auto;background:rgba(77,107,254,.14);color:#7d95ff}
+.dts-controls-title{color:var(--dts-text);font-size:13px;font-weight:650;line-height:1.4}
+.dts-controls-sub{margin-top:2px!important;color:var(--dts-text3);font-size:10.5px;line-height:1.5}
+.dts-seg{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--dts-border);border-radius:10px;background:rgba(148,163,184,.05)}
+.dts-seg-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border:0;border-radius:7px;background:transparent;color:var(--dts-text2);font-size:11.5px;font-weight:550;line-height:1.4;cursor:pointer;transition:background .15s,color .15s}
+.dts-seg-btn:hover{background:rgba(148,163,184,.08);color:var(--dts-text)}
+.dts-seg-btn.is-active{background:rgba(77,107,254,.2);color:var(--dts-text);box-shadow:inset 0 0 0 1px rgba(77,107,254,.45)}
+.dts-seg-btn:disabled,.dts-pause-btn:disabled,.dts-rule-remove:disabled,.dts-btn:disabled{opacity:.55;cursor:not-allowed}
+.dts-controls-side{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.dts-pause-btn.is-paused{border-color:rgba(240,164,60,.4);background:rgba(240,164,60,.12);color:#f0b35a}
+.dts-controls-paused{margin:0!important;color:#e4a54a;font-size:10.5px;line-height:1.5}
+.dts-controls-msg{margin:0!important;color:var(--dts-text2);font-size:10.5px;line-height:1.5}
+.dts-controls-msg.is-error{color:#e58b8b}
+.dts-select,.dts-input{height:32px;min-width:0;padding:0 9px;border:1px solid var(--dts-border);border-radius:8px;background:rgba(148,163,184,.05);color:var(--dts-text);font-size:11.5px;line-height:1.4;outline:none}
+.dts-select{padding-right:22px;cursor:pointer}
+.dts-input::placeholder{color:var(--dts-text3);opacity:.85}
+.dts-select:focus,.dts-input:focus{border-color:var(--dts-accent);box-shadow:0 0 0 2px rgba(77,107,254,.16)}
+.dts-rule-form{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:13px}
+.dts-rules-error{margin-top:8px!important;color:#e58b8b;font-size:10.5px;line-height:1.55}
+.dts-rule-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:128px;overflow-y:auto;padding-right:2px}
+.dts-rule-item{display:flex;align-items:center;gap:7px;min-width:0;padding:6px 8px;border:1px solid var(--dts-border);border-radius:8px;background:rgba(148,163,184,.035)}
+.dts-rule-mode{flex:0 0 auto;padding:2px 6px;border-radius:5px;font-size:10px;font-weight:650;line-height:1.5;white-space:nowrap}
+.dts-rule-mode.is-never{background:rgba(240,164,60,.15);color:#edb15a}
+.dts-rule-mode.is-always{background:rgba(34,176,125,.16);color:#4bd4a2}
+.dts-rule-target{flex:0 0 auto;color:var(--dts-text3);font-size:10.5px;white-space:nowrap}
+.dts-rule-value{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dts-text2);font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:10.5px}
+.dts-rule-remove{flex:0 0 auto;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dts-text3);font-size:15px;line-height:1;cursor:pointer}
+.dts-rule-remove:hover{border-color:rgba(229,139,139,.3);background:rgba(229,139,139,.08);color:#e58b8b}
+.dts-bill-summary{display:flex;align-items:stretch;flex-wrap:wrap;gap:10px;margin-top:13px}
+.dts-bill-stat{flex:1 1 120px;min-width:0;padding:9px 11px;border:1px solid var(--dts-border);border-radius:10px;background:rgba(148,163,184,.035)}
+.dts-bill-stat strong{display:inline-block;margin-top:2px;color:var(--dts-text);font-size:16px;font-weight:680;letter-spacing:-.02em}
+.dts-bill-stat small{color:var(--dts-text3);font-size:10px}
+.dts-bill-stat p{margin-top:3px!important;color:var(--dts-text3);font-size:10px;line-height:1.5}
+.dts-bill-price{display:flex;align-items:center;gap:6px;flex:0 0 auto;color:var(--dts-text3);font-size:10.5px;white-space:nowrap}
+.dts-bill-price input{width:56px;height:28px;padding:0 7px;border:1px solid var(--dts-border);border-radius:7px;background:rgba(148,163,184,.05);color:var(--dts-text);font-size:11px;outline:none}
+.dts-bill-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;align-items:end;height:122px;margin-top:14px}
+.dts-bill-col{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;height:100%}
+.dts-bill-col-value{height:13px;color:var(--dts-text3);font-size:9.5px;line-height:13px;white-space:nowrap}
+.dts-bill-col-track{display:flex;align-items:flex-end;justify-content:center;width:100%;flex:1 1 auto;min-height:0;border-radius:6px;background:rgba(148,163,184,.07);overflow:hidden}
+.dts-bill-col-bar{display:block;width:100%;max-width:28px;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,#2fc995,rgba(34,176,125,.42))}
+.dts-bill-col-label{color:var(--dts-text3);font-size:9.5px;line-height:1.5;white-space:nowrap}
+.dts-bill-col-label.is-today{color:var(--dts-text);font-weight:700}
+.dts-bill-note{margin-top:10px!important;color:var(--dts-text3);font-size:10px;line-height:1.6}
+.dts-waste-list{display:flex;flex-direction:column;gap:10px;margin-top:13px}
+.dts-waste-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0;margin-bottom:5px;font-size:10.5px;line-height:1.5}
+.dts-waste-head code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dts-text2);font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+.dts-waste-head span{flex:0 0 auto;color:var(--dts-text3);text-align:right;white-space:nowrap}
+.dts-waste-track{height:6px;border-radius:4px;background:var(--dts-track);overflow:hidden}
+.dts-waste-track>span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#e99a32,#f4c25e)}
+.dts-recall-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:13px}
+.dts-recall-stat{min-width:0;padding:9px 10px;border:1px solid var(--dts-border);border-radius:9px;background:rgba(148,163,184,.035)}
+.dts-recall-stat span{display:block;color:var(--dts-text3);font-size:10px;line-height:1.45}
+.dts-recall-stat strong{display:block;margin-top:3px;color:var(--dts-text);font-size:16px;font-weight:680;line-height:1.3;overflow-wrap:anywhere}
+.dts-recall-list{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.dts-recall-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;color:var(--dts-text3);font-size:10.5px;line-height:1.5}
+.dts-recall-row code{max-width:100%;padding:2px 6px;border-radius:5px;background:rgba(77,107,254,.11);color:var(--dts-text2);font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:10px;overflow-wrap:anywhere}
+.dts-pager{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px}
+.dts-pager-label{min-width:78px;color:var(--dts-text3);font-size:11px;line-height:1.5;text-align:center}
+.dts-pager-btn{min-height:28px;padding:4px 10px;font-size:11px}
+.dts-bottom-band.dts-bottom-rich{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.dts-bottom-rich>*{grid-column:span 4;min-width:0}
+.dts-bottom-rich>*:nth-child(n+4){grid-column:span 3}
+@container (max-width:1150px){
+  .dts-bottom-band.dts-bottom-rich{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dts-bottom-rich>*,.dts-bottom-rich>*:nth-child(n+4){grid-column:auto}
+  .dts-bottom-rich>*:last-child{grid-column:1/-1}
+  .dts-rule-form{grid-template-columns:auto auto minmax(0,1fr)}
+  .dts-rule-form>.dts-btn{grid-column:1/-1}
+}
+@container (max-width:720px){
+  .dts-bottom-band.dts-bottom-rich{grid-template-columns:minmax(0,1fr)}
+  .dts-bottom-rich>*:last-child{grid-column:auto}
+  .dts-controls{padding:13px 14px}
+  .dts-controls-main{flex-basis:100%}
+  .dts-seg{flex:1 1 auto;justify-content:space-between}
+  .dts-seg-btn{flex:1 1 0;justify-content:center;padding:6px 7px}
+  .dts-rule-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .dts-rule-form>.dts-input{grid-column:1/-1}
+  .dts-bill-summary{flex-direction:column}
+  .dts-recall-stats{grid-template-columns:minmax(0,1fr)}
+}
+
 /* States, banner, footer */
 .dts-loading{margin-top:20px}
 .dts-loading-line{display:flex;align-items:center;gap:10px;padding:18px 18px;margin-bottom:14px;border:1px solid var(--dts-border);border-radius:14px;background:var(--dts-card);color:var(--dts-text2);font-size:12.5px}
@@ -1921,7 +2259,10 @@ window.__ModuleLoader__.load({
 `;
 
 
-    function Workbench({ data, lang, t, loading, selectedId, onSelect, search, onSearch }) {
+    function Workbench({
+      data, lang, t, loading, selectedId, onSelect, search, onSearch,
+      controlBusy, controlMessage, controlError, onControl,
+    }) {
       const now = Date.now();
       const sessions = Array.isArray(data.sessions)
         ? data.sessions.filter((session) => session && typeof session === 'object')
@@ -1973,6 +2314,10 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('div', { className: 'dts-kpi-grid', 'aria-busy': loading ? 'true' : 'false' },
           kpis.map(({ key, ...kpi }) => h(KpiCard, { key, ...kpi }))),
+        h(ControlBar, {
+          config: data.config, t, session: selected, busy: controlBusy, message: controlMessage,
+          error: controlError, onControl, onRefresh: null,
+        }),
         h('div', { className: 'dts-workspace' },
           h(SidebarColumn, {
             sessions, filtered, selectedId: selectedKey, onSelect, search, onSearch, lang, t, overall,
@@ -1988,8 +2333,12 @@ window.__ModuleLoader__.load({
             h(GlobalMixCard, { overall, sessionCount: sessions.length, lang, t }),
             h(KeyMetricsCard, { overall, sessionCount: sessions.length, lang, t }),
             h(RankingCard, { sessions, onSelect, lang, t }))),
-        h('div', { className: 'dts-bottom-band' },
+        h('div', { className: 'dts-bottom-band dts-bottom-rich' },
+          h(BillCard, { daily: data.daily, overall, lang, t }),
+          h(WasteCard, { topWaste: data.topWaste, lang, t }),
+          h(RecallCard, { overall, topRecalled: data.topRecalled, lang, t }),
           h(FunCard, { overall, lang, t }),
+          h(RulesCard, { config: data.config, t, busy: controlBusy, onControl }),
           h(ConfigCard, { config: data.config, session: selected, lang, t }),
           h(NotesCard, { t })));
     }
@@ -2001,6 +2350,9 @@ window.__ModuleLoader__.load({
       const [refreshError, setRefreshError] = useState(null);
       const [selectedId, setSelectedId] = useState('');
       const [search, setSearch] = useState('');
+      const [controlBusy, setControlBusy] = useState(false);
+      const [controlMessage, setControlMessage] = useState('');
+      const [controlError, setControlError] = useState('');
       const dataRef = useRef(null);
       const abortRef = useRef(null);
       const seqRef = useRef(0);
@@ -2048,6 +2400,32 @@ window.__ModuleLoader__.load({
           }
         }
       }, []);
+
+      const onControl = useCallback(async (action, payload = {}) => {
+        if (cancelledRef.current) return false;
+        setControlBusy(true);
+        setControlMessage('');
+        setControlError('');
+        try {
+          const next = await postControl({ action, ...payload });
+          if (cancelledRef.current) return false;
+          if (next) {
+            dataRef.current = next;
+            setData(next);
+            setError(null);
+            setRefreshError(null);
+          } else {
+            await load();
+          }
+          setControlMessage(t('controls.saved'));
+          return true;
+        } catch (err) {
+          if (!cancelledRef.current) setControlError(err && err.message ? String(err.message) : 'Error');
+          return false;
+        } finally {
+          if (!cancelledRef.current) setControlBusy(false);
+        }
+      }, [load, t]);
 
       useEffect(() => {
         cancelledRef.current = false;
@@ -2152,7 +2530,7 @@ window.__ModuleLoader__.load({
       });
       return {
         name: 'dsh-token-saver-client',
-        version: '2.0.1',
+        version: '2.1.0',
         components: { SavingsPage },
       };
     }

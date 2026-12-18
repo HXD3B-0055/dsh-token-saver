@@ -181,8 +181,24 @@ The dashboard is available from DSH's local Web interface when the `webServer` s
 | `load` | `groups`: group ids, tool names, `mcp:<server>` or `all` | Adds groups to this session's loaded set; unknown entries are listed. |
 | `unload` | `groups`: same forms | Removes groups from the loaded set. |
 | `recall` | `ref`; optional `offset`, `limit`, `query` | Original text from the referenced compacted or deduplicated block, or matching snippets. |
+| `search` | `query` (required); optional `hits` (1–12) | Searches every stored original by keyword and returns matching refs with short context; recorded in the recall/search stats. |
 
-The tool schema is strict: `action` is required; `additionalProperties` is `false`; `limit` accepts 1–3500. Status/list/recall prose is Chinese; `status` uses stable English JSON keys and the dashboard is fully bilingual.
+The tool schema is strict: `action` is required; `additionalProperties` is `false`; `limit` accepts 1–3500; `hits` accepts 1–12. Status/list/recall prose is Chinese; `status` uses stable English JSON keys and the dashboard is fully bilingual.
+
+### v2.1 presets, pause, rules and dashboard controls
+
+- **Presets** — `light`, `standard` and `aggressive`. Switching a preset rewrites the threshold/head/tail/args/minify keys; `light` turns duplicate folding off, while `aggressive` tightens every tier. The current preset is shown and switchable in the dashboard top bar.
+
+| Preset | old | recent | current | argsMinChars | jsonMinifyThreshold | dedupeResults |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 3000 | 4000 | `false` |
+| `standard` (default) | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1000 | 1500 | `true` |
+| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 600 | 800 | `true` |
+
+- **Per-session pause** — the pause button (or `POST /token-saver/control` with `{ "action": "pause", "sessionId": "...", "paused": true }`) stops new compaction and releases this session's tool-group restriction; other sessions are unaffected. Resume restores both.
+- **Rules** — `config.rules` is an array of `{ mode: "never" | "always", target: "tool" | "text" | "regex", value: "..." }`. A `never` hit leaves the tool result untouched even if a preset would compact it; `always` compacts matching content regardless of the size thresholds. `never` wins when both match; invalid regexes are ignored; up to 50 rules of 200 characters each. Errors and `token_saver` results remain protected.
+- **Dashboard** — top bar controls preset and pause; paginated request table shows every saved request; bottom cards add a 7-day daily ledger, illustrative price converter, top-waste sources, ref recall/search counters and a rules editor. All new strings are bilingual.
+- **Control endpoint** — authenticated same-origin `POST /token-saver/control` accepts `{ "action": "preset", "preset": "aggressive" }`, `{ "action": "pause", "sessionId": "...", "paused": true }`, `{ "action": "rules", "rules": [...] }` and `{ "action": "toggle", "key": "compactResults", "value": false }`. It returns the refreshed stats payload and writes prefs to the same local stats file (no separate network port).
 
 ## Configuration
 
@@ -191,6 +207,8 @@ Options live in the plugin's `config` object in DSH. Defaults are declared by th
 | Key | Default | Effect |
 | --- | ---: | --- |
 | `enabled` | `true` | Master switch for new compaction, tool restrictions and request recording. `false` stops optimisation going forward and releases tool restrictions. |
+| `preset` | `"standard"` | Saving preset: `light`, `standard` or `aggressive`. Individual threshold keys from config override the preset values. |
+| `rules` | `[]` | Up to 50 never/always rules matching a tool name, plain text or regex. `never` takes priority over `always`; see the rules section above. |
 | `hideToolGroups` | `true` | Use agent-scoped restrictions for recognised optional groups. `false` leaves all tools visible; `load`/`unload` report that hiding is off. |
 | `compactResults` | `true` | Normalise/minify and head-tail compact tool-result text. `false` applies no normalisation, JSON minification or head/tail compaction to any result; non-duplicates stay byte-for-byte intact, and dedupe compares only untouched raw strings. |
 | `dedupeResults` | `true` | Fold eligible old exact duplicates. Independent of `compactResults`: when compaction is disabled, only untouched raw strings are compared. |

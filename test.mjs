@@ -337,7 +337,7 @@ function makeHost() {
   assert.equal(disk.schema, 2); assert.equal(disk.sessions[0].totals.dedupedResults, 35);
   assert.deepEqual(disk.sessions[0].loadedGroups, ['qq']);
   const payload = T.buildStatsPayload(cfg);
-  assert.equal(payload.version, '2.0.1'); assert.equal(payload.schemaVersion, 2);
+  assert.equal(payload.version, '2.1.0'); assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.config.dedupeResults, true);
   assert.ok(payload.overall.dedupCharsSaved > 0 && payload.overall.dedupedResults === 35);
   assert.ok(payload.sessions[0].loadedGroups.includes('qq') && payload.sessions[0].toolGroups.some((g) => g.id === 'qq' && g.loaded));
@@ -530,6 +530,114 @@ function makeHost() {
   assert.ok(r.resultsCharsSaved > 0 && r.dedupedResults === 1 && r.dedupedResults > 0);
   assert.equal(T.buildStatsPayload(noCompact).config.compactResults, false);
   ok('compactResults:false leaves every nonduplicate byte untouched while dedupe still folds');
+}
+
+// --- v2.1 presets / pause / rules / recall search / daily stats / control endpoint ---
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v21-presets.json'));
+  const light = T.normalizeConfig({ preset: 'light' });
+  assert.equal(light.preset, 'light'); assert.equal(light.oldThreshold, 5000); assert.equal(light.dedupeResults, false);
+  const aggressive = T.normalizeConfig({ preset: 'aggressive' });
+  assert.equal(aggressive.oldThreshold, 900); assert.equal(aggressive.currentThreshold, 3000); assert.equal(aggressive.dedupeResults, true);
+  const custom = T.normalizeConfig({ preset: 'light', oldThreshold: 7777, dedupeResults: true });
+  assert.equal(custom.oldThreshold, 7777); assert.equal(custom.dedupeResults, true);
+  const invalid = T.normalizeConfig({ preset: 'ultra' });
+  assert.equal(invalid.preset, 'standard'); assert.equal(invalid.oldThreshold, 1800);
+  const mutable = T.normalizeConfig({ preset: 'standard' });
+  assert.equal(T.applyPresetToConfig(mutable, 'aggressive'), true);
+  assert.equal(mutable.preset, 'aggressive'); assert.equal(mutable.recentThreshold, 1500); assert.equal(mutable.oldHead, 240);
+  assert.equal(T.applyPresetToConfig(mutable, 'nope'), false);
+  ok('v2.1 presets: light/standard/aggressive + custom overrides');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v21-rules.json'));
+  const rules = T.normalizeRules([
+    { mode: 'never', target: 'tool', value: 'ops_bash' },
+    { mode: 'always', target: 'text', value: ' SECRET ' },
+    { mode: 'always', target: 'regex', value: 'ERR\\d+' },
+    { mode: 'always', target: 'regex', value: '[' },
+    { mode: 'bad', target: 'tool', value: 'x' },
+    { mode: 'never', target: 'text', value: '' },
+    { mode: 'never', target: 'tool', value: 'OPS_BASH' },
+  ]);
+  assert.equal(rules.length, 3);
+  assert.equal(rules[0].value, 'ops_bash');
+  const ruleCfg = T.normalizeConfig({ rules });
+  assert.equal(T.ruleDecision(ruleCfg, 'ops_bash', 'secret ERR42'), 'never', 'never wins over always');
+  assert.equal(T.ruleDecision(ruleCfg, 'ops_read', 'xx SECRET yy'), 'always');
+  assert.equal(T.ruleDecision(ruleCfg, 'ops_read', 'err99 here'), 'always');
+  assert.equal(T.ruleDecision(ruleCfg, 'ops_read', 'nothing here'), '');
+  const forced = T.forcedCompactionConfig(ruleCfg, 'old', 200);
+  assert.ok(forced.oldThreshold <= 60 && forced.oldHead <= 56 && forced.oldTail <= 20);
+  const msgs = [
+    userMsg('u1'), { role: 'tool', toolCallId: 'keep', name: 'keep_tool', isError: false, content: [{ type: 'text', text: 'KEEP-MARK ' + 'K'.repeat(7000) }] },
+    userMsg('u2'), { role: 'tool', toolCallId: 'force', name: 'force_tool', isError: false, content: [{ type: 'text', text: 'FORCE-MARK ' + 'F'.repeat(300) }] },
+    userMsg('u3'),
+  ];
+  const applyCfg = T.normalizeConfig({ rules: [
+    { mode: 'never', target: 'text', value: 'KEEP-MARK' },
+    { mode: 'always', target: 'text', value: 'FORCE-MARK' },
+  ] });
+  const rs = fakeSession('rules-s', msgs);
+  await T.onPreStep({ agent: { session: rs } }, async () => undefined, applyCfg, {});
+  const routed = rs.deriveMessages();
+  assert.equal(txt(routed[1]), msgs[1].content[0].text, 'never rule keeps raw bytes');
+  assert.match(txt(routed[3]), /^\[TS压缩 ref=/, 'always rule compacts a short result');
+  ok('v2.1 rules: normalization, case-insensitive matching, never precedence, forced compaction');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v21-pause.json'));
+  const st = T.sessionState('paused-s'); st.paused = true;
+  const ps = fakeSession('paused-s', makeHistory(false));
+  await T.onPreStep({ agent: { session: ps } }, async () => undefined, cfg, {});
+  assert.equal(ps.appended.length, 0, 'paused session gets no surface replacements');
+  assert.equal(T.recordRequest({ messages: ps.deriveMessages(), tools: [tool('x')] }, st, cfg), null, 'paused session records no request');
+  st.paused = false;
+  await T.onPreStep({ agent: { session: ps } }, async () => undefined, cfg, {});
+  assert.ok(ps.appended.length > 0, 'resuming compaction works on the next step');
+  ok('v2.1 pause: no compaction and no request accounting while paused');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v21-recall-daily.json'));
+  const msgs = [userMsg('u1'), { role: 'tool', toolCallId: 'c1', name: 'grep', isError: false, content: [{ type: 'text', text: 'NEEDLE-MARK ' + 'N'.repeat(7000) + ' END' }] }, userMsg('u2'), userMsg('u3')];
+  const ss = fakeSession('search-s', msgs);
+  await T.onPreStep({ agent: { session: ss } }, async () => undefined, cfg, {});
+  const marker = txt(ss.deriveMessages()[1]);
+  const ref = /ref=([^\s\]]+)/.exec(marker)[1];
+  const st = T.sessionState('search-s');
+  const found = T.handleTool({ action: 'search', query: 'needle-mark', hits: 3 }, { agent: { session: ss } }, cfg);
+  assert.match(found, /共 1 个 ref 命中/); assert.ok(found.includes(ref)); assert.equal(st.totals.searches, 1);
+  assert.equal(st.recallStats[ref.slice(0, 48)].via.search, 1);
+  const recalled = T.handleTool({ action: 'recall', ref, limit: 80 }, { agent: { session: ss } }, cfg);
+  assert.ok(recalled.includes('NEEDLE-MARK')); assert.equal(st.totals.recalls, 1); assert.ok(st.totals.recallChars > 0);
+  const rec = T.recordRequest({ messages: ss.deriveMessages(), tools: [tool('token_saver', 'x')] }, st, cfg);
+  assert.ok(rec && rec.savedChars > 0);
+  const dayKey = Object.keys(st.daily)[0];
+  assert.ok(dayKey && st.daily[dayKey].requests === 1 && st.daily[dayKey].savedChars === rec.savedChars);
+  const payload = T.buildStatsPayload(cfg);
+  assert.equal(payload.overall.recalls, 1); assert.equal(payload.overall.searches, 1);
+  assert.equal(payload.daily.length, 1); assert.ok(payload.topWaste.length >= 1);
+  const dailyClean = T.sanitizeDaily({ '2026-01-01': { requests: 2, savedChars: -5, baseChars: 9 }, bad: { requests: 2 } });
+  assert.equal(dailyClean['2026-01-01'].savedChars, 0); assert.equal(Object.keys(dailyClean).length, 1);
+  assert.equal(Object.keys(T.sanitizeRecallStats({ x: { ref: 'x', tool: 'a', count: 2, chars: 9, via: { full: 2 }, lastAt: 1 } }))[0], 'x');
+  ok('v2.1 recall search, recall counters, daily rollup and stats payload');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v21-control.json'));
+  T.ensureStatsLoaded();
+  const cc = T.normalizeConfig({});
+  const r1 = await T.handleControlRequest({ body: { action: 'preset', preset: 'aggressive' } }, cc, {});
+  assert.equal(r1.ok, true); assert.equal(cc.preset, 'aggressive'); assert.equal(r1.payload.config.preset, 'aggressive');
+  assert.equal(T.storedPrefs().preset, 'aggressive');
+  const r2 = await T.handleControlRequest({ body: { action: 'pause', sessionId: 'ctl-s', paused: true } }, cc, {});
+  assert.equal(T.sessionState('ctl-s').paused, true); assert.equal(r2.payload.sessions.find((x) => x.id === 'ctl-s').paused, true);
+  const r3 = await T.handleControlRequest({ body: { action: 'rules', rules: [{ mode: 'never', target: 'tool', value: 'web_fetch' }] } }, cc, {});
+  assert.equal(cc.rules.length, 1); assert.equal(r3.payload.config.rules[0].value, 'web_fetch');
+  const r4 = await T.handleControlRequest({ body: { action: 'toggle', key: 'hideToolGroups', value: false } }, cc, {});
+  assert.equal(r4.payload.config.hideToolGroups, false);
+  await assert.rejects(() => T.handleControlRequest({ body: { action: 'preset', preset: 'bad' } }, cc, {}), /invalid-preset/);
+  await assert.rejects(() => T.handleControlRequest({ body: { action: 'unknown' } }, cc, {}), /unknown-action/);
+  ok('v2.1 control endpoint: preset, pause, rules, toggle and validation');
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

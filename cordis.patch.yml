@@ -4,6 +4,7 @@
       name: '@hxd3b_23600055/dsh-token-saver'
       config:
         enabled: true
+        preset: standard
         hideToolGroups: true
         compactResults: true
         dedupeResults: true

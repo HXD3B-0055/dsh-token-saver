@@ -8,6 +8,26 @@ Releases before 2.0.0 were pre-open-source local iterations. Their exact calenda
 
 Nothing yet. Add user-visible changes here before a release.
 
+## [2.1.0] - 2026-12-19
+
+### Added
+
+- **Saving presets.** `light`, `standard` (default) and `aggressive` set every compaction threshold and head/tail budget with one click in the dashboard, or `preset` in plugin config. `light` disables duplicate folding; `aggressive` tightens all tiers.
+- **Per-session pause.** Pause compaction and tool-group hiding for the current conversation without changing other sessions; fields and pending restrictions come back on resume.
+- **User rules.** `never` / `always` rules targeting a tool name, plain text or regex. `never` wins and leaves matching results untouched even when the preset would compact them; `always` compacts matching content regardless of size thresholds (errors and `token_saver` results stay protected).
+- **Ref search and recall statistics.** `token_saver` gains `search` action (finds refs by keyword, max 12 hits) and `hits` parameter; the dashboard shows recall counts, recalled characters, top recalled tools and search count.
+- **Daily ledger and top input sources.** Local 30-day saved-character series, editable illustrative price (¥ per million tokens, stored only in the browser) and a top-waste tool list.
+- **Dashboard v2.1 controls and tables.** Preset bar, pause button, rules editor, request-history pagination, 7-day bill card, waste card and recall card. Host exposes authenticated `POST /token-saver/control` for the same actions; JSON payload gains `daily`, `topWaste`, `topRecalled` and `config.preset/rules`.
+
+### Fixed
+
+- **Dashboard scrolling inside DSH.** `.dts-shell` is now an internal scroll container with `height: 100%` / `overflow-y: auto`, matching DSH's fixed-height, `overflow: hidden` main panel; previously the page could be cut off on shorter windows.
+- Wider layouts keep a balanced 3-card / 4-card bottom grid with container-query fallbacks; a short guide fills the left rail when fewer than eight sessions exist.
+
+### Changed
+
+- Version 2.1.0 across host, client, package metadata and locales. No new runtime dependencies.
+
 ## [2.0.1] - 2026-12-19
 
 ### Fixed
