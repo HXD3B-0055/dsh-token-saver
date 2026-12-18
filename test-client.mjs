@@ -79,7 +79,7 @@ function exerciseApply(mod) {
 
 test('module loader contract: id, lazy react require, inject, version and two registrations', () => {
   const { definition, mod, requires } = loadClient({ navigator: { language: 'zh-CN' } });
-  assert.equal(definition.id, 'dsh-token-saver');
+  assert.equal(definition.id, '@hxd3b_23600055/dsh-token-saver');
   assert.deepEqual(requires, ['react']);
   assert.deepEqual(mod.inject, ['slots']);
   const { result, injected, registered } = exerciseApply(mod);

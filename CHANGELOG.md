@@ -1,8 +1,8 @@
 # Changelog
 
-All notable changes to **DSH Token Saver** (`dsh-token-saver`) are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to **DSH Token Saver** (`@hxd3b_23600055/dsh-token-saver`) are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-Releases before 2.0.0 were pre-open-source local iterations. Their exact calendar dates were not recorded, so only the year is given. **2.0.0 is the first open-source release, dated 2026-12-19. This working tree has not been committed, pushed, tagged or published by the assistant.**
+Releases before 2.0.0 were pre-open-source local iterations. Their exact calendar dates were not recorded, so only the year is given. **2.0.0 is the first open-source release, dated 2026-12-19.**
 
 ## [Unreleased]
 
@@ -25,7 +25,7 @@ First open-source release. This is a community project under the MIT License, no
 
 ### Changed
 
-- **Public package metadata:** `dsh-token-saver` 2.0.0, MIT, author `dsh-token-saver contributors`, Node.js `>=20`, `engines.dsh: ^0.3.0-rc.4`. Zero runtime dependencies. The real GitHub URL is not yet known, so `repository`, `bugs` and `homepage` are intentionally absent until the maintainer fills them using [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
+- **Public package metadata:** `@hxd3b_23600055/dsh-token-saver` 2.0.0, MIT, author `dsh-token-saver contributors`, Node.js `>=20`, `engines.dsh: ^0.3.0-rc.4`. Zero runtime dependencies. The npm registry required a scope because an unscoped name was too similar to an existing package; the repository, homepage and bug links point to [shichenan23600055-pixel/dsh-token-saver](https://github.com/shichenan23600055-pixel/dsh-token-saver).
 - **Tool exposure via agent-scoped restrictions.** Recognised optional tools are hidden from the model's offered tool list in sync with `token_saver` load/unload; they are not uninstalled. Unrecognised tools remain visible. Restrictions persist per session through the statistics file and are released on disable or dispose.
 - **Request observation is read-only.** `llm/stream` now only observes final options and records statistics; it never substitutes content. The v1 attempt to use the waterfall for rewriting is removed. Compaction and recall do not rely on provider-specific tool-call argument JSON or reasoning blocks, so v2's result compaction is provider-neutral.
 - **Statistics schema 2 and safer persistence.** Stats live in `$DSH_HOME/token-saver-stats.json` (default `~/.dsh/token-saver-stats.json`; on Windows `%USERPROFILE%\.dsh\token-saver-stats.json`). Limits remain 40 most recently used sessions with 32 history entries each. Writes use a uniquely named temp sibling, best-effort owner-only `0600`, atomic rename and a Windows-friendly fallback. Corrupt files are copied to `.corrupt-<timestamp>`. A schema 1 or unversioned statistics file is not migrated into live sessions: only an isolated aggregate summary is kept under `legacy`, excluded from v2 totals and shown behind a quarantine notice. The original file is copied to a `.v1-bak-*` sibling before the first v2 write, so no per-session legacy history is presented as compatible data.

@@ -1,15 +1,15 @@
 # Release checklist
 
-This checklist takes the prepared `token-saver` package to GitHub and npm as **`dsh-token-saver@2.0.0`**. Commands are for the maintainer, run from the package directory on the release branch.
+This checklist takes the prepared `token-saver` package to GitHub and npm as **`@hxd3b_23600055/dsh-token-saver@2.0.0`**. Commands are for the maintainer, run from the package directory on the release branch.
 
-> **State of this working copy.** The assistant prepared the open-source documentation and CI, and ran the local checks, but did **not** run `git init`, create a commit, add a remote, push, tag, create a GitHub release, log in to npm, or publish anything. Those steps remain deliberate maintainer actions. CI is read-only verification (`.github/workflows/ci.yml`, `permissions: contents: read`); there is no publish workflow or repository secret.
+> **State of this working copy.** The repository is public at `https://github.com/shichenan23600055-pixel/dsh-token-saver`; `main`, tag `v2.0.0` and the GitHub Release are published, and CI runs on GitHub Actions. npm login succeeded for account `hxd3b_23600055`. npm rejected the unscoped name `dsh-token-saver` as too similar to an existing package (`dsh-tokensaver`), so the package is now scoped as `@hxd3b_23600055/dsh-token-saver`; publish with browser/security-key 2FA (`npm publish --access public`). CI is read-only verification (`.github/workflows/ci.yml`, `permissions: contents: read`); there is no publish workflow or repository secret.
 
 ## 0. Decide release identity and ownership
 
-- Package: `dsh-token-saver`, unscoped; version `2.0.0`; license MIT, copyright `2026 dsh-token-saver contributors`; author `dsh-token-saver contributors`.
+- Package: `@hxd3b_23600055/dsh-token-saver`, scoped to the publisher account; version `2.0.0`; license MIT, copyright `2026 dsh-token-saver contributors`; author `dsh-token-saver contributors`.
 - Compatibility: Node.js `>=20`; DSH `^0.3.0-rc.4` (verified against the installed `0.3.0-rc.4` during development, not against every later DSH release).
-- Choose the real GitHub owner/repository before publishing. No repository URL was known when these files were prepared, so `package.json` intentionally has no `repository`, `homepage`, or `bugs` field and the docs contain no invented repository links.
-- Decide the npm publisher account and enable two-factor authentication. The `dsh-token-saver` name was checked as unoccupied on npm as of **2026-12-19**; recheck before publishing because availability can change.
+- GitHub owner/repository: `shichenan23600055-pixel/dsh-token-saver`; `package.json` points `repository`, `homepage` and `bugs` there.
+- npm publisher: `hxd3b_23600055`. The unscoped name `dsh-token-saver` was rejected by npm as too similar to the existing `dsh-tokensaver`; publish under the owner's scope with public access and complete the browser/security-key 2FA prompt.
 
 Values such as `<OWNER>`, `<REPO>`, `<profile>`, and the process placeholders below are instructions to fill in, not URLs to publish unresolved.
 
@@ -108,19 +108,19 @@ tar -tzf dsh-token-saver-2.0.0.tgz
 rm dsh-token-saver-2.0.0.tgz
 ```
 
-A local pass on one OS is not a substitute for the GitHub matrix. After pushing, wait for Ubuntu/Windows/macOS × Node 20/22/24 jobs to pass on the exact release commit. CI was configured and checked statically in this workspace, but not executed here because no repository was created or pushed.
+A local pass on one OS is not a substitute for the GitHub matrix. After pushing, wait for Ubuntu/Windows/macOS × Node 20/22/24 jobs to pass on the exact release commit. The workflow is queued/running on GitHub Actions for the release commit; record the final run URL and conclusion before announcing npm availability.
 
 ## 4. Verify npm identity and contents
 
 ```sh
 npm config get registry
 npm whoami
-npm view dsh-token-saver name version
-npm view dsh-token-saver versions --json
+npm view @hxd3b_23600055/dsh-token-saver name version
+npm view @hxd3b_23600055/dsh-token-saver versions --json
 ```
 
 - Log in interactively with `npm login` if needed. Never put a publish token in a repository file. Use the intended public npm registry.
-- If no package is published, `npm view dsh-token-saver` should return `E404`/not found; that is expected. An existing package owned by someone else means stop and choose a different name or coordinate; do not squat or publish over it.
+- If no package is published yet, `npm view @hxd3b_23600055/dsh-token-saver` returns `E404`/not found; that is expected. If an unexpected package exists under this scope, stop and investigate before publishing.
 - Recheck the package name and `latest` tag immediately before publishing. Never reuse an already published version.
 - The dry-run list describes filenames, not contents. Inspect generated docs/assets and the final tarball for accidental personal data, credentials, or machine paths before upload.
 
@@ -132,13 +132,13 @@ Only after tests are green on the release commit, metadata is final, and the wor
 npm publish --access public
 ```
 
-For an unscoped package `--access public` is explicit and harmless. npm may require an interactive one-time password or a granular token with publish permission and 2FA. Do not disable lifecycle protections or blindly use `--ignore-scripts`; inspect the manifest instead. Publishing is a manual maintainer decision: there is no configured automation.
+For a scoped package `--access public` is required. npm now requires browser/security-key 2FA for publishing; the CLI redacts the web-auth URL in non-TTY shells, so run in a terminal or pseudo-terminal and keep the process alive until the browser verification completes. Never commit a token. Do not disable lifecycle protections or blindly use `--ignore-scripts`; inspect the manifest instead. Publishing is a manual maintainer decision: there is no configured automation.
 
 Verify from a clean environment:
 
 ```sh
-npm view dsh-token-saver version dist-tags dist.tarball
-npm view dsh-token-saver@2.0.0 name version license engines dependencies
+npm view @hxd3b_23600055/dsh-token-saver version dist-tags dist.tarball
+npm view @hxd3b_23600055/dsh-token-saver@2.0.0 name version license engines dependencies
 ```
 
 Expected: `2.0.0` on `latest`, MIT, Node `>=20`, DSH `^0.3.0-rc.4`, and no dependencies. If metadata is wrong, fix forward in a patch release. Do not overwrite a published version or publish a different build over it.
@@ -161,7 +161,7 @@ If the npm publish fails after a tag exists, fix the problem and use a new patch
 This is the final release gate for announcing that the published artifact installs. Use a disposable profile, not your daily driver.
 
 1. Create a clean profile with no Token Saver bundle/row and no Token Saver statistics file. Back up anything you touch outside disposable profiles.
-2. Install the **published package by name** from DSH **Plugins → Add plugin** (spec `dsh-token-saver`), or the CLI equivalent `dsh plugin --profile <profile> add dsh-token-saver`. DSH handles dependency resolution and bundle selection; `pnpm` must be available. If DSH reports that a client plugin restart is required, restart the client. If installed but not enabled, enable the bundle/row in Plugins.
+2. Install the **published package by name** from DSH **Plugins → Add plugin** (spec `@hxd3b_23600055/dsh-token-saver`), or the CLI equivalent `dsh plugin --profile <profile> add @hxd3b_23600055/dsh-token-saver`. DSH handles dependency resolution and bundle selection; `pnpm` must be available. If DSH reports that a client plugin restart is required, restart the client. If installed but not enabled, enable the bundle/row in Plugins.
 3. Check that the plugin row/details show the intended localized title, description and icon, with no metadata diagnostic. Check English and Simplified Chinese where DSH exposes both. A local checkout can also be tested with the absolute path to `token-saver` through the UI or `dsh plugin --profile <profile> add "<absolute path>"`; remember that linked directories do not honor npm's `files` list, so also validate the published tarball path above.
 4. In a fresh session, confirm the bundled behavior:
    - `token_saver` is callable; `status`/`list` report real state and `load` makes chosen hidden groups available on a following request. Tools were only hidden from the model's offer, not uninstalled.
@@ -191,4 +191,4 @@ If the published install fails, do not overwrite the version. Deprecate/withdraw
 - **Bad docs or metadata only:** publish a patch version. npm metadata cannot be edited in place for an existing version; do not overwrite tarballs.
 - **Broken runtime:** disable the plugin or row to stop future changes, release restrictions and restore normal tool exposure. Already appended replacements remain in that session log; starting a fresh session avoids them. Shipped settings are defaults; verify behavior on the frozen implementation and fix forward.
 - **Accidental private data in a commit:** if local only, stop and scrub with a reviewed tool before pushing; rotate any exposed credentials. If already pushed/published, treat secrets as exposed and rotate/remove at the source; deleting one latest commit is insufficient.
-- **npm unpublish:** allowed only within npm's policy window and for strong reasons. Prefer `npm deprecate dsh-token-saver@2.0.0 "Use <fixed-version>"` and a patch release. Deleting local stats or logs is separate from unpublishing and follows [PRIVACY.md](PRIVACY.md).
+- **npm unpublish:** allowed only within npm's policy window and for strong reasons. Prefer `npm deprecate @hxd3b_23600055/dsh-token-saver@2.0.0 "Use <fixed-version>"` and a patch release. Deleting local stats or logs is separate from unpublishing and follows [PRIVACY.md](PRIVACY.md).

@@ -12,7 +12,7 @@ Token Saver ships as **one npm package for all three operating systems**. It is 
 | Host requirement | DSH desktop or CLI + pnpm for CLI installs | same | same; a headless server needs the DSH web UI reachable in a browser for the dashboard |
 | State location | `%USERPROFILE%\.dsh` or `DSH_HOME` | `~/.dsh` or `DSH_HOME` | `~/.dsh` or `DSH_HOME` |
 | Statistics file | `<DSH_HOME>/token-saver-stats.json` | same | same |
-| Package | identical `dsh-token-saver` tarball | same | same |
+| Package | identical `@hxd3b_23600055/dsh-token-saver` tarball | same | same |
 
 The plugin resolves the state directory with `DSH_HOME` when set, otherwise `os.homedir() + '.dsh'`, and uses Node path APIs throughout. The browser dashboard receives all data from the local DSH web route and does not read files directly.
 
@@ -21,7 +21,7 @@ The plugin resolves the state directory with `DSH_HOME` when set, otherwise `os.
 Use **Plugins → Add plugin** from DSH where available, then enable the Token Saver bundle and restart DSH if prompted. The CLI form is the same on every OS after `pnpm` is available to DSH (`corepack enable` or `npm install -g pnpm`):
 
 ```sh
-dsh plugin --profile <profile> add dsh-token-saver
+dsh plugin --profile <profile> add @hxd3b_23600055/dsh-token-saver
 ```
 
 For a local checkout, use a quoted absolute path:

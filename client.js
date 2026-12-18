@@ -5,7 +5,7 @@
  * responsive fallbacks. All charts are inline SVG/CSS; no external dependencies.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-token-saver',
+  id: '@hxd3b_23600055/dsh-token-saver',
   factory(require) {
     const React = require('react');
     const h = React.createElement;

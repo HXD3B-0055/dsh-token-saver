@@ -136,7 +136,7 @@ flowchart LR
 ### 在 DSH 界面安装（推荐）
 
 1. 打开 **Plugins → Add plugin**（中文界面：**插件 → 添加插件**）。
-2. 填 DSH 接受的 spec：本地 `token-saver` 目录、已发布的 npm 包名 `dsh-token-saver`、GitHub 仓库地址，或打包好的 tarball 路径/地址。DSH 会处理依赖并选出 bundle。
+2. 填 DSH 接受的 spec：本地 `token-saver` 目录、已发布的 npm 包名 `@hxd3b_23600055/dsh-token-saver`、GitHub 仓库地址，或打包好的 tarball 路径/地址。DSH 会处理依赖并选出 bundle。
 3. 如果 DSH 提示客户端插件需要重启，就重启 DSH 客户端。客户端模块在启动时装载，只刷新页面不一定够。
 4. 检查 **Token Saver** bundle/插件行已启用。如果安装成功但没自动启用，到 **Plugins** 页面把这一行勾上，或添加它的 bundle。
 
@@ -151,7 +151,7 @@ dsh plugin --profile <profile> add <spec>
 | 目的 | spec |
 | --- | --- |
 | 本地源码目录（开发推荐） | `token-saver` 目录的绝对路径；含空格就加引号 |
-| 已发布的 npm 包 | `dsh-token-saver` |
+| 已发布的 npm 包 | `@hxd3b_23600055/dsh-token-saver` |
 | GitHub 仓库或打包 tarball | DSH 支持的仓库 URL 或 tarball 地址 |
 
 装完打开 **Plugins**，若 **Token Saver** 尚未启用就勾选；提示客户端插件要重启时重启 DSH。npm 与 GitHub 两种写法要等维护者正式发布产物后才能用；发布步骤见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。

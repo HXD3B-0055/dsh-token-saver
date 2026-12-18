@@ -1,5 +1,5 @@
 {
-  "name": "dsh-token-saver",
+  "name": "@hxd3b_23600055/dsh-token-saver",
   "version": "2.0.0",
   "description": "Cross-platform token-saving plugin for DeepSeek Harness (DSH): on-demand tool disclosure via agent-scoped restrictions, reversible tool-result compaction and duplicate-result folding through official session surface replacement, and a bilingual local savings dashboard.",
   "license": "MIT",
@@ -13,6 +13,9 @@
     "url": "https://github.com/shichenan23600055-pixel/dsh-token-saver/issues"
   },
   "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./index.js",
   "icon": "./icon.svg",

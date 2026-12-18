@@ -136,7 +136,7 @@ DSH handles package installation and bundle selection. Its install flow requires
 ### From the DSH user interface (recommended)
 
 1. Open **Plugins → Add plugin** (Chinese UI: **插件 → 添加插件**).
-2. Supply one of the specs DSH accepts: the local `token-saver` directory, the published npm package name `dsh-token-saver`, a GitHub repository URL, or a path/URL to a packed tarball. DSH resolves dependencies and chooses the bundle.
+2. Supply one of the specs DSH accepts: the local `token-saver` directory, the published npm package name `@hxd3b_23600055/dsh-token-saver`, a GitHub repository URL, or a path/URL to a packed tarball. DSH resolves dependencies and chooses the bundle.
 3. If DSH says a client plugin needs a restart, restart the DSH client. Client modules are loaded at startup; refreshing a page alone may not be enough.
 4. Check that the **Token Saver** bundle/row is enabled. If installation succeeded but it was not enabled automatically, enable the row or add its bundle on the **Plugins** page.
 
@@ -151,7 +151,7 @@ The command forwards installation to pnpm in that profile. `<profile>` is the pr
 | Goal | Spec |
 | --- | --- |
 | Local checkout (recommended for development) | Absolute path to the `token-saver` directory, quoted if it contains spaces |
-| Published npm package | `dsh-token-saver` |
+| Published npm package | `@hxd3b_23600055/dsh-token-saver` |
 | GitHub repository or packed tarball | The repository URL or tarball location supported by DSH |
 
 Then open **Plugins** and enable **Token Saver** if it is not already enabled. Restart DSH when prompted for the client plugin. The npm and GitHub examples apply after a maintainer publishes the artifact; publishing is tracked in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).

@@ -1,7 +1,7 @@
 # DSH Token Saver bundle patch
 - insert:
     - id: dsh-token-saver
-      name: 'dsh-token-saver'
+      name: '@hxd3b_23600055/dsh-token-saver'
       config:
         enabled: true
         hideToolGroups: true
