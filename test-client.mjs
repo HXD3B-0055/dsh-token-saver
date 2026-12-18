@@ -93,7 +93,7 @@ test('module loader contract: id, lazy react require, inject, version and two re
   assert.deepEqual(registered[1].options, { name: 'main', key: 'token-saver' });
   assert.equal(registered[1].component, mod.__testing.SavingsPage);
   assert.equal(result.name, 'dsh-token-saver-client');
-  assert.equal(result.version, '2.0.0');
+  assert.equal(result.version, '2.0.1');
   assert.equal(result.components.SavingsPage, mod.__testing.SavingsPage);
   const second = exerciseApply(mod);
   assert.equal(second.registered.length, 2, 'apply must be repeatable without leaking registrations');
@@ -334,7 +334,7 @@ test('frozen schemaVersion 2 payload accepts totals/lastRequest/loadedGroups and
   const h = loadClient({}).mod.__testing;
   const at = 1760000000000;
   const payload = h.normalizePayload({
-    schemaVersion: 2, generatedAt: at, version: '2.0.0',
+    schemaVersion: 2, generatedAt: at, version: '2.0.1',
     totals: { requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 },
     config: { enabled: true, hideToolGroups: true, compactResults: true, dedupeResults: true, groupMcpServers: true, jsonMinifyThreshold: 1500 },
     sessions: [{ id: 's1', requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80, loadedGroups: ['mcp:github(3)', 'vision(4)'], lastRequest: { at, baseChars: 1000, sentChars: 600, toolsBeforeChars: 250, toolsAfterChars: 150, messageCharsBefore: 750, messageCharsAfter: 450, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 }, history: [] }],
@@ -384,7 +384,7 @@ test('export filename and client-only Blob download work; unsupported environmen
     revokeObjectURL(href) { events.push(`revoke:${href}`); },
   };
   const h = loadClient({ document, URL: URLStub, Blob: BlobStub }).mod.__testing;
-  const data = { ok: true, version: '2.0.0', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
+  const data = { ok: true, version: '2.0.1', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
   assert.equal(h.canExportJson(), true);
   assert.equal(h.exportJsonFile(data), true);
   const blob = events.find((item) => Array.isArray(item))[1];
@@ -410,4 +410,19 @@ test('bilingual error and empty-state copy is returned by the pure formatters', 
   assert.equal(h.translate('en', 'no.such.key'), 'no.such.key');
   assert.match(h.MESSAGES.zh['error.title'], /加载|失败|异常|错误|没拿到/);
   assert.match(h.MESSAGES.en['empty.title'], /No .*yet/i);
+});
+
+test('dashboard layout fills wide panes via container queries without the old 1560px cap', () => {
+  const cssStart = source.indexOf('const CSS = `');
+  const css = source.slice(cssStart, source.indexOf('\n`;', cssStart));
+  assert.match(css, /\.dts-shell\{[^}]*container-type:inline-size/);
+  assert.match(css, /\.dts-page\{[\s\S]*?max-width:none/);
+  assert.ok(!css.includes('max-width:1560px;margin:0 auto'), 'base page must not be capped at 1560px');
+  assert.match(css, /@container \(max-width:1560px\)/);
+  assert.match(css, /@container \(max-width:1150px\)/);
+  assert.doesNotMatch(css, /@media \(max-width:/);
+  assert.match(css, /\.dts-bottom-band\{display:grid/);
+  assert.match(css, /\.dts-sessions-fill\{/);
+  assert.match(source, /className: 'dts-bottom-band'/);
+  assert.match(source, /className: 'dts-shell'/);
 });

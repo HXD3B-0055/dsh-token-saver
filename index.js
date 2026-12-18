@@ -253,7 +253,7 @@ const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 const MAX_SESSIONS = 40;
 const MAX_REF_CHARS = 4_000_000;
 const MAX_HISTORY = 32;
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const STATS_SCHEMA = 2;
 const MIN_DEDUPE_GAIN = 64;
 const MAX_LEDGER_ENTRIES = 4096;

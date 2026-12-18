@@ -1,5 +1,5 @@
 /**
- * DSH Token Saver client (v2.0.0)
+ * DSH Token Saver client (v2.0.1)
  * Full-width bilingual token savings dashboard: six KPI cards, a three-column
  * workspace (session list, selected session detail, global insights) and
  * responsive fallbacks. All charts are inline SVG/CSS; no external dependencies.
@@ -67,6 +67,17 @@ window.__ModuleLoader__.load({
       'sessions.sub': ['共 {count} 个 · 最近在前', '{count} total · most recent first'],
       'sessions.empty': ['没有匹配的会话', 'No matching conversations'],
       'sessions.hint': ['点击切换会话 · 列表可滚动', 'Select to switch · list scrolls'],
+      'sessions.fewTitle': ['会话还不多，省下的每一笔都记在这里', 'Not many conversations yet — every saving still lands here'],
+      'sessions.fewBody': ['新建对话后会自动出现在列表；列表变长时，这个面板会在内部滚动。', 'New conversations show up automatically; once the list grows it scrolls inside this panel.'],
+      'sessions.fewTag1': ['长结果压缩', 'Long results'],
+      'sessions.fewTag2': ['工具按需加载', 'On-demand tools'],
+      'sessions.fewTag3': ['重复结果折叠', 'Duplicate folding'],
+      'sessions.step1.title': ['压缩并留底', 'Compact, keep the raw'],
+      'sessions.step1.text': ['超长结果只留头尾 + ref，原文留在本机可核验', 'Keep head, tail and a ref; the raw text stays on this machine'],
+      'sessions.step2.title': ['重复只发一次', 'Send duplicates once'],
+      'sessions.step2.text': ['重复结果变成引用标记，不再重复占上下文', 'Repeated results become a marker and stop taking up context'],
+      'sessions.step3.title': ['要细节再召回', 'Recall on demand'],
+      'sessions.step3.text': ['模型需要时可调用 token_saver，按 ref 取回原文', 'The model can call token_saver to restore the raw text by ref'],
       'quick.title': ['全局速览', 'At a glance'],
       'quick.sub': ['所有已记录会话', 'Across all recorded conversations'],
       'quick.sessions': ['已记录会话', 'Recorded conversations'],
@@ -242,7 +253,7 @@ window.__ModuleLoader__.load({
       'error.banner': ['刷新失败：{message}', 'Refresh failed: {message}'],
       'error.retryAgain': ['再试一次', 'Try again'],
       'error.retryAgainAria': ['再次刷新统计数据', 'Try loading stats again'],
-      'err.http404': ['当前 DSH 仍在运行旧版 Token Saver（统计接口 404）。请重启 DSH 加载 v2.0.0 后再打开看板。', 'DSH is still running an older Token Saver (stats endpoint returned 404). Restart DSH to load v2.0.0, then reopen the dashboard.'],
+      'err.http404': ['当前 DSH 仍在运行旧版 Token Saver（统计接口 404）。请重启 DSH 加载 v2.0.1 后再打开看板。', 'DSH is still running an older Token Saver (stats endpoint returned 404). Restart DSH to load v2.0.1, then reopen the dashboard.'],
       'err.http': ['统计接口返回 HTTP {status}。', 'The stats endpoint returned HTTP {status}.'],
       'err.timeout': ['请求超时：统计接口在 10 秒内没有响应。', 'Request timed out: the stats endpoint did not respond within 10 seconds.'],
       'err.network': ['无法连接统计服务，请确认 DSH 仍在运行。', 'Could not reach the stats service. Check that DSH is still running.'],
@@ -995,8 +1006,9 @@ window.__ModuleLoader__.load({
     }
 
     function SidebarColumn({ sessions, filtered, selectedId, onSelect, search, onSearch, lang, t, overall, generatedAt, now }) {
-      return h('aside', { className: 'dts-col dts-left', 'aria-label': t('sessions.title') },
-        h('section', { className: 'dts-card dts-sessions', 'aria-label': t('sessions.title') },
+      const roomy = !search && filtered.length <= 8;
+      return h('aside', { className: `dts-col dts-left${roomy ? ' is-roomy' : ''}`, 'aria-label': t('sessions.title') },
+        h('section', { className: `dts-card dts-sessions${roomy ? ' is-roomy' : ''}`, 'aria-label': t('sessions.title') },
           h(PanelHead, { icon: 'list', color: COLORS.blue, title: t('sessions.title'), sub: t('sessions.sub', { count: fmt(sessions.length, lang) }) }),
           h('label', { className: 'dts-search' },
             h('span', { className: 'dts-sr-only' }, t('searchAria')),
@@ -1028,6 +1040,20 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'dts-session-note' },
                   `${t('detail.requests', { count: fmt(session.requests, lang) })} · ${fmt(session.baseTokens, lang)} → ${fmt(session.sentTokens, lang)} Tokens`)));
             })) : h('div', { className: 'dts-slist-empty', role: 'status' }, t('sessions.empty')),
+          roomy ? h('div', { className: 'dts-sessions-fill' },
+            h('span', { className: 'dts-fill-icon', 'aria-hidden': 'true' }, h(Icon, { name: 'shield', size: 21 })),
+            h('strong', null, t('sessions.fewTitle')),
+            h('p', null, t('sessions.fewBody')),
+            h('div', { className: 'dts-fill-steps' },
+              [1, 2, 3].map((n) => h('div', { key: n, className: 'dts-fill-step' },
+                h('span', { className: 'dts-fill-num' }, `0${n}`),
+                h('span', null,
+                  h('strong', null, t(`sessions.step${n}.title`)),
+                  h('em', null, t(`sessions.step${n}.text`)))))),
+            h('div', { className: 'dts-fill-tags' },
+              h('span', null, t('sessions.fewTag1')),
+              h('span', null, t('sessions.fewTag2')),
+              h('span', null, t('sessions.fewTag3')))) : null,
           h('p', { className: 'dts-sessions-hint' }, t('sessions.hint'))),
         h('section', { className: 'dts-card dts-quick', 'aria-label': t('quick.title') },
           h(PanelHead, { icon: 'gauge', color: COLORS.amber, title: t('quick.title'), sub: t('quick.sub') }),
@@ -1446,6 +1472,7 @@ window.__ModuleLoader__.load({
 
 
     const CSS = `
+.dts-shell{width:100%;min-width:0;container-type:inline-size}
 .dts-page{
   --dts-bg:var(--dsw-alias-bg-base,#0b1018);
   --dts-card:var(--dsw-alias-bg-layer-1,#111925);
@@ -1457,7 +1484,7 @@ window.__ModuleLoader__.load({
   --dts-track:rgba(148,163,184,.14);
   --dts-green:#22b07d;
   --dts-green-ink:color-mix(in srgb,#12b886 66%,var(--dts-text));
-  box-sizing:border-box;width:100%;max-width:1560px;margin:0 auto;padding:24px 24px 28px;
+  box-sizing:border-box;width:100%;max-width:none;margin:0;padding:26px 30px 22px;min-height:100vh;display:flex;flex-direction:column;
   color:var(--dts-text);background:var(--dts-bg);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
   font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;
@@ -1507,11 +1534,12 @@ window.__ModuleLoader__.load({
 .dts-kpi-note{margin-top:7px;font-size:10.5px;line-height:1.45;color:var(--dts-text3)}
 
 /* Workspace and panel headings */
-.dts-workspace{display:grid;grid-template-columns:300px minmax(0,1fr) 330px;grid-template-areas:"left center right";gap:16px;align-items:start;margin-top:18px}
+.dts-workspace{display:grid;grid-template-columns:300px minmax(0,1fr) 330px;grid-template-areas:"left center right";gap:16px;align-items:stretch;margin-top:18px}
 .dts-col{display:flex;flex-direction:column;gap:14px;min-width:0}
-.dts-left{grid-area:left;position:sticky;top:16px}
+.dts-left{grid-area:left;min-width:0}
 .dts-center{grid-area:center;min-width:0}
 .dts-right{grid-area:right;min-width:0}
+.dts-bottom-band{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch;margin-top:16px}
 .dts-center-top{display:flex;flex-direction:column;gap:14px;min-width:0}
 .dts-panel-head{display:flex;align-items:flex-start;gap:9px;min-width:0}
 .dts-panel-icon{display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;border-radius:8px;flex:0 0 auto;color:var(--dts-text2);background:rgba(148,163,184,.09)}
@@ -1521,14 +1549,15 @@ window.__ModuleLoader__.load({
 .dts-panel-empty{margin-top:13px;padding:19px 14px;border:1px dashed var(--dts-border);border-radius:10px;background:rgba(148,163,184,.035);color:var(--dts-text3);font-size:11.5px;line-height:1.7;text-align:center}
 
 /* Session list and quick overview */
-.dts-sessions{padding:15px 12px 11px;max-height:708px;display:flex;flex-direction:column}
+.dts-sessions{padding:15px 12px 11px;max-height:none;min-height:0;flex:1 1 auto;display:flex;flex-direction:column}
 .dts-sessions .dts-panel-head{padding:0 3px}
 .dts-search{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;margin-top:12px;border:1px solid var(--dts-border);border-radius:9px;background:rgba(148,163,184,.05);color:var(--dts-text3);transition:border-color .15s,box-shadow .15s}
 .dts-search:focus-within{border-color:var(--dts-accent);box-shadow:0 0 0 2px rgba(77,107,254,.16)}
 .dts-search input{flex:1 1 auto;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--dts-text);font-size:11.5px}
 .dts-search input::placeholder{color:var(--dts-text3);opacity:1}
 .dts-search input:focus-visible{outline:none}
-.dts-slist{display:flex;flex-direction:column;gap:5px;margin:10px -2px 0;padding:0 2px;overflow-y:auto;max-height:558px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent}
+.dts-slist{display:flex;flex-direction:column;gap:5px;flex:1 1 auto;min-height:0;margin:10px -2px 0;padding:0 2px;overflow-y:auto;max-height:none;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent}
+.dts-sessions.is-roomy .dts-slist{flex:0 1 auto}
 .dts-slist::-webkit-scrollbar,.dts-table-wrap::-webkit-scrollbar{height:8px;width:8px}
 .dts-slist::-webkit-scrollbar-thumb,.dts-table-wrap::-webkit-scrollbar-thumb{background:rgba(148,163,184,.26);border-radius:8px}
 .dts-session{display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:10px 10px 9px;border:1px solid transparent;border-radius:10px;background:transparent;color:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
@@ -1548,6 +1577,18 @@ window.__ModuleLoader__.load({
 .dts-session-note{margin-top:2px;font-size:10px;line-height:1.5;color:var(--dts-text3)}
 .dts-slist-empty{padding:24px 10px;text-align:center;font-size:11.5px;color:var(--dts-text3)}
 .dts-sessions-hint{margin-top:8px;padding-top:2px;text-align:center;font-size:10px;color:var(--dts-text3)}
+.dts-sessions-fill{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;flex:1 1 auto;min-height:170px;margin-top:12px;padding:16px 12px;border-top:1px dashed var(--dts-border);text-align:center;color:var(--dts-text3);font-size:10.5px;line-height:1.6}
+.dts-fill-icon{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:13px;color:var(--dts-text2);background:rgba(148,163,184,.08);background:color-mix(in srgb,var(--dts-accent) 12%,transparent)}
+.dts-sessions-fill strong{font-size:12px;font-weight:650;line-height:1.5;color:var(--dts-text2)}
+.dts-sessions-fill p{max-width:250px}
+.dts-fill-steps{width:100%;display:flex;flex-direction:column;gap:7px;margin-top:4px;text-align:left}
+.dts-fill-step{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border:1px solid var(--dts-border);border-radius:9px;background:rgba(148,163,184,.035)}
+.dts-fill-step>span:last-child{display:flex;flex-direction:column;min-width:0}
+.dts-fill-step strong{font-size:10.5px;line-height:1.5}
+.dts-fill-step em{font-style:normal;font-size:9.5px;line-height:1.55;color:var(--dts-text3)}
+.dts-fill-num{flex:0 0 auto;padding-top:1px;font-size:9px;font-weight:700;letter-spacing:.04em;color:var(--dts-green-ink)}
+.dts-fill-tags{display:flex;flex-wrap:wrap;justify-content:center;gap:5px;margin-top:2px}
+.dts-fill-tags span{padding:3px 8px;border:1px solid var(--dts-border);border-radius:999px;background:rgba(148,163,184,.045);font-size:10px;line-height:1.5;color:var(--dts-text2);white-space:nowrap}
 .dts-quick{padding:15px 14px 14px}
 .dts-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
 .dts-quick-item{min-width:0;padding:8px 8px 7px;border:1px solid rgba(148,163,184,.075);border-radius:9px;background:rgba(148,163,184,.04)}
@@ -1733,7 +1774,7 @@ window.__ModuleLoader__.load({
 .dts-skel-label{width:43%}
 .dts-skel-value{width:72%;height:22px}
 .dts-skel-note{width:88%}
-.dts-state{margin-top:20px;padding:46px 24px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.dts-state{margin-top:20px;padding:46px 24px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex:1 1 auto;min-height:320px}
 .dts-state-icon{display:inline-flex;align-items:center;justify-content:center;width:58px;height:58px;border-radius:17px;color:var(--dts-text2);background:rgba(77,107,254,.10)}
 .dts-state-error{color:#d99a41;background:rgba(240,164,60,.11)}
 .dts-state h2{margin-top:13px;color:var(--dts-text);font-size:17px;font-weight:680;line-height:1.4}
@@ -1746,7 +1787,7 @@ window.__ModuleLoader__.load({
 .dts-legacy{display:flex;align-items:flex-start;gap:9px;margin:0 0 14px;padding:10px 12px;border:1px solid rgba(91,124,255,.28);border-radius:10px;background:rgba(91,124,255,.075);color:var(--dts-text2);font-size:11.5px;line-height:1.65}
 .dts-legacy>.dts-icon{margin-top:2px;color:var(--dts-accent)}
 .dts-legacy>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.dts-footer{display:flex;align-items:flex-start;justify-content:center;gap:7px;flex-wrap:wrap;margin-top:21px;color:var(--dts-text3);font-size:10px;line-height:1.65;text-align:center}
+ .dts-footer{display:flex;align-items:flex-start;justify-content:center;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:21px;color:var(--dts-text3);font-size:10px;line-height:1.65;text-align:center}
 .dts-footer-mark{display:inline-flex;margin-top:2px;color:var(--dts-green);opacity:.9}
 .dts-footer>div{display:flex;flex-direction:column;align-items:center;min-width:0}
 .dts-footer strong{font-size:10.5px;font-weight:550;color:var(--dts-text3);line-height:1.7}
@@ -1754,40 +1795,45 @@ window.__ModuleLoader__.load({
 @keyframes dts-spin{to{transform:rotate(360deg)}}
 @keyframes dts-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
-@media (max-width:1560px){
-  .dts-page{padding:20px 18px 24px}
+@container (max-width:1560px){
+  .dts-page{padding:22px 20px 24px}
   .dts-workspace{grid-template-columns:290px minmax(0,1fr);grid-template-areas:"left center" "right right";gap:16px}
-  .dts-right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+  .dts-right{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:16px}
+  .dts-bottom-band{gap:14px}
   .dts-kpi-grid{gap:11px}
   .dts-cat-grid{gap:12px}
   .dts-center-pair{gap:14px}
 }
-@media (max-width:1150px){
+@container (max-width:1150px){
   .dts-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .dts-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"left" "center" "right";gap:16px}
   .dts-left{position:static;display:flex;flex-direction:column;gap:14px}
-  .dts-sessions{max-height:none}
-  .dts-slist{max-height:380px}
+  .dts-sessions{max-height:none;flex:0 0 auto}
+  .dts-slist{max-height:380px;flex:0 1 auto}
+  .dts-sessions-fill{min-height:150px;flex:0 0 auto}
   .dts-right{display:flex;flex-direction:column;align-items:stretch;gap:14px}
+  .dts-bottom-band{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
   .dts-detail-hidden{margin-left:0}
   .dts-hero-number>strong{font-size:38px}
 }
-@media (max-width:760px){
+@container (max-width:760px){
   .dts-page{padding:17px 14px 22px}
   .dts-header h1{font-size:23px}
   .dts-actions{justify-content:flex-start}
   .dts-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:17px}
   .dts-left{display:flex;flex-direction:column}
   .dts-right{display:flex;flex-direction:column;align-items:stretch}
+  .dts-bottom-band{grid-template-columns:minmax(0,1fr)}
   .dts-center-pair{grid-template-columns:minmax(0,1fr)}
   .dts-cat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .dts-detail-title{font-size:22px}
   .dts-hero{padding:19px 18px 17px}
   .dts-hero-number>strong{font-size:36px}
   .dts-slist{max-height:360px}
+  .dts-sessions-fill{min-height:140px}
   .dts-state{padding:36px 18px}
 }
-@media (max-width:480px){
+@container (max-width:480px){
   .dts-page{padding:15px 12px 20px}
   .dts-header{gap:12px}
   .dts-header h1{font-size:22px}
@@ -1941,10 +1987,11 @@ window.__ModuleLoader__.load({
           h('aside', { className: 'dts-col dts-right', 'aria-label': t('appTitle') },
             h(GlobalMixCard, { overall, sessionCount: sessions.length, lang, t }),
             h(KeyMetricsCard, { overall, sessionCount: sessions.length, lang, t }),
-            h(RankingCard, { sessions, onSelect, lang, t }),
-            h(FunCard, { overall, lang, t }),
-            h(ConfigCard, { config: data.config, session: selected, lang, t }),
-            h(NotesCard, { t }))));
+            h(RankingCard, { sessions, onSelect, lang, t }))),
+        h('div', { className: 'dts-bottom-band' },
+          h(FunCard, { overall, lang, t }),
+          h(ConfigCard, { config: data.config, session: selected, lang, t }),
+          h(NotesCard, { t })));
     }
 
     function Dashboard({ lang, t, onLanguage }) {
@@ -2024,7 +2071,7 @@ window.__ModuleLoader__.load({
         ? data.sessions.filter((session) => session && typeof session === 'object')
         : [];
       const generatedAt = data ? data.generatedAt : undefined;
-      const version = data && data.version ? String(data.version) : '2.0.0';
+      const version = data && data.version ? String(data.version) : '2.0.1';
       const footer = h('footer', { className: 'dts-footer' },
         h('span', { className: 'dts-footer-mark', 'aria-hidden': 'true' }, h(Icon, { name: 'shield', size: 14 })),
         h('div', null,
@@ -2066,7 +2113,8 @@ window.__ModuleLoader__.load({
             data, lang, t, loading, selectedId, onSelect: setSelectedId, search, onSearch: setSearch,
           }));
       }
-      return h('div', { className: 'dts-page', lang: lang === 'en' ? 'en' : 'zh-CN' }, header, body, footer);
+      return h('div', { className: 'dts-shell' },
+        h('div', { className: 'dts-page', lang: lang === 'en' ? 'en' : 'zh-CN' }, header, body, footer));
     }
 
     function SavingsPage() {
@@ -2104,7 +2152,7 @@ window.__ModuleLoader__.load({
       });
       return {
         name: 'dsh-token-saver-client',
-        version: '2.0.0',
+        version: '2.0.1',
         components: { SavingsPage },
       };
     }

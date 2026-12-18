@@ -8,6 +8,15 @@ Releases before 2.0.0 were pre-open-source local iterations. Their exact calenda
 
 Nothing yet. Add user-visible changes here before a release.
 
+## [2.0.1] - 2026-12-19
+
+### Fixed
+
+- **The dashboard now fills the real DSH main pane.** Removed the 1560px cap that left a wide screen half empty, and replaced viewport-width breakpoints with container queries on an inline-size wrapper, so the layout adapts to the pane instead of the monitor.
+- **Wide screens use a balanced three-column layout.** Global composition, key metrics and session ranking sit in the right rail; fun equivalents, runtime configuration and data notes move to a full-width bottom band. At 1520px the page becomes a two-row dashboard instead of stretching a single narrow column.
+- **Sparse session lists no longer leave a blank left rail.** With up to eight sessions the list card shows a short “how saving works” guide with the three real categories, and longer lists scroll inside the card. Empty and error states stretch to fill the viewport.
+- Added the missing `deepseek-harness` keyword to npm metadata; bumped version to 2.0.1.
+
 ## [2.0.0] - 2026-12-19
 
 First open-source release. This is a community project under the MIT License, not an official DeepSeek product. Earlier v1 metrics are withdrawn; see [Savings figures withdrawn](#savings-figures-withdrawn).

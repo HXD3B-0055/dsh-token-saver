@@ -337,7 +337,7 @@ function makeHost() {
   assert.equal(disk.schema, 2); assert.equal(disk.sessions[0].totals.dedupedResults, 35);
   assert.deepEqual(disk.sessions[0].loadedGroups, ['qq']);
   const payload = T.buildStatsPayload(cfg);
-  assert.equal(payload.version, '2.0.0'); assert.equal(payload.schemaVersion, 2);
+  assert.equal(payload.version, '2.0.1'); assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.config.dedupeResults, true);
   assert.ok(payload.overall.dedupCharsSaved > 0 && payload.overall.dedupedResults === 35);
   assert.ok(payload.sessions[0].loadedGroups.includes('qq') && payload.sessions[0].toolGroups.some((g) => g.id === 'qq' && g.loaded));
