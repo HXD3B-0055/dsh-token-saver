@@ -1,0 +1,25 @@
+# Dependencies and package artifacts
+node_modules/
+*.tgz
+
+# Local statistics and logs (never publish profile data)
+token-saver-stats.json
+*.log
+logs/
+
+# Temporary files, test output, and coverage
+.tmp*
+coverage/
+.nyc_output/
+
+# Local environment and editor/OS noise
+.env
+.env.*
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

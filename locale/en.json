@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Token Saver",
+    "description": "A local-first, zero-runtime-dependency token-saving plugin for DeepSeek Harness (v2.0.0). Official agent-scoped tool restrictions hide 18 uncommon tool groups by default; the model can load them on demand through token_saver. Before each model step it applies the official compaction/prune and session-surface replacement to compact older long tool results into head/tail + ref and fold exact duplicates from earlier turns into a same-as-before pointer + ref (the newest tool result, error results and dedupe of the latest completed turn stay untouched; older results inside the current turn and results in the latest completed turn may still be compacted). Originals stay in the append-only session log and refs remain recallable after a restart; requests are only observed read-only at llm/stream, with no tool-argument or reasoning rewriting and no uploads. The bilingual sidebar dashboard offers light/dark themes, a full-width three-column layout, request-level estimates, session search and comparison, latest-request details, a request table, savings trends and JSON export; legacy v1.3 simulated stats are quarantined and excluded. Disabling the plugin stops further optimization and releases tool restrictions; replacements already appended to the session surface are not rolled back."
+  }
+}

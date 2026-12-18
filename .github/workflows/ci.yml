@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+        node:
+          - 20
+          - 22
+          - 24
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run host and client tests
+        run: node --test test.mjs test-client.mjs
+
+      - name: Verify documentation links and anchors
+        run: node .github/scripts/verify-docs.mjs
+
+      - name: Check npm package contents
+        run: npm pack --dry-run
+
+      - name: Verify required files are packed
+        shell: bash
+        run: |
+          npm pack --dry-run --json > pack-dry-run.json
+          node .github/scripts/verify-pack.mjs pack-dry-run.json

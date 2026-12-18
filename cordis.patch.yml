@@ -1,0 +1,10 @@
+# DSH Token Saver bundle patch
+- insert:
+    - id: dsh-token-saver
+      name: 'dsh-token-saver'
+      config:
+        enabled: true
+        hideToolGroups: true
+        compactResults: true
+        dedupeResults: true
+        groupMcpServers: true

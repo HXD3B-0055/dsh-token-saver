@@ -1,0 +1,130 @@
+name: Bug report
+description: Report a reproducible problem with Token Saver.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Token Saver. **Sanitize before posting:** remove API keys, tokens, usernames, absolute file paths, private conversation text, and any other data you do not want public. Report security vulnerabilities privately as described in `SECURITY.md`, not in this issue.
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Token Saver version
+      placeholder: "2.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DeepSeek Harness (DSH) version
+      description: Found in DSH settings or your desktop/CLI package details.
+      placeholder: "0.3.0-rc.4"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other (describe below)
+    validations:
+      required: true
+
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`, if relevant to the problem.
+      placeholder: "v20.x / v22.x / v24.x"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How was Token Saver installed?
+      options:
+        - Plugins page → Add plugin (local directory)
+        - Plugins page → Add plugin (npm package)
+        - Plugins page → Add plugin (GitHub URL or tarball)
+        - CLI: dsh plugin add
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Request rewriting / token savings
+        - Tool groups or token_saver tool
+        - Recall of compacted content
+        - Dashboard UI or language
+        - Stats persistence or export
+        - Installation or startup
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the problem and its impact. Avoid pasting raw private data.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic text or a minimal example. Include relevant plugin configuration values.
+      placeholder: |
+        1. Configure ...
+        2. Send a request / open the dashboard ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or screenshots
+      description: Remove secrets, usernames, absolute paths, session titles, and private content first. Screenshots of the dashboard should show only safe sample data.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Config overrides, provider/model family, or anything else that helps reproduce the issue. Do not include secrets.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Submission checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets, personal data, absolute paths, and private session content from everything I submitted.
+          required: true

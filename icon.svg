@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="ts-title">
+  <title id="ts-title">Token Saver</title>
+  <defs>
+    <linearGradient id="ts-bg" x1="6" y1="4" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0f766e"/>
+      <stop offset="1" stop-color="#083344"/>
+    </linearGradient>
+    <radialGradient id="ts-glow" cx="0.28" cy="0.18" r="0.7">
+      <stop stop-color="#5eead4" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ts-bar" x1="13" y1="17" x2="43" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f0fdfa"/>
+      <stop offset="1" stop-color="#99f6e4"/>
+    </linearGradient>
+    <linearGradient id="ts-gold" x1="39" y1="14" x2="54" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fde68a"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#ts-bg)"/>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#ts-glow)"/>
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="15.25" fill="none" stroke="#99f6e4" stroke-opacity=".26" stroke-width="1.5"/>
+  <rect x="13" y="17" width="30" height="9" rx="4.5" fill="url(#ts-bar)"/>
+  <rect x="13" y="29.5" width="23" height="8" rx="4" fill="#5eead4"/>
+  <rect x="13" y="41" width="15" height="7" rx="3.5" fill="#2dd4bf"/>
+  <circle cx="47.5" cy="25.7" r="9.2" fill="#042f2e" opacity=".55"/>
+  <circle cx="46.5" cy="24.5" r="9" fill="url(#ts-gold)"/>
+  <circle cx="46.5" cy="24.5" r="6.2" fill="none" stroke="#fffbeb" stroke-opacity=".55" stroke-width="1.4"/>
+  <path d="M43.1 21.3 46.5 24.7 49.9 21.3M46.5 24.7v4.8" fill="none" stroke="#78350f" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
