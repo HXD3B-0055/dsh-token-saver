@@ -8,6 +8,13 @@ Releases before 2.0.0 were pre-open-source local iterations. Their exact calenda
 
 Nothing yet. Add user-visible changes here before a release.
 
+## [2.1.1] - 2026-12-19
+
+### Fixed
+
+- **QQ / snowluma bridge tools are never hidden or folded on demand.** `mcp__snowluma__*` and `mcp__snowluma-host__*` are always visible core tools, even in chat sessions whose prompt never mentions QQ or snowluma. The old `qq` group was removed, leaving 17 optional groups.
+- **Configurable never-hide tools.** New `neverHideTools` config list (up to 30 names or `*` globs such as `qq_*` or `mcp__github__*`, case-insensitive) keeps matching tools visible regardless of on-demand grouping. Edit it from the dashboard’s Custom rules card or via `neverHideTools`; QQ/snowluma stay built-in protected. Rules card also exposes this list, and the dashboard now wires preset/pause/rule actions through to the host control endpoint.
+
 ## [2.1.0] - 2026-12-19
 
 ### Added

@@ -47,6 +47,7 @@ const DEFAULTS = {
   maxRecallChars: 3000,
   dedupeResults: true,
   groupMcpServers: true,
+  neverHideTools: [],
   rules: [],
 };
 
@@ -80,6 +81,34 @@ const RULE_MODES = new Set(['never', 'always']);
 const RULE_TARGETS = new Set(['tool', 'text', 'regex']);
 const MAX_RULES = 50;
 const MAX_RULE_VALUE = 200;
+const MAX_NEVER_HIDE = 30;
+const MAX_NEVER_HIDE_PATTERN = 128;
+
+function normalizeNeverHideTools(raw) {
+  const source = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[\n,，]+/) : []);
+  const out = [];
+  const seen = new Set();
+  for (const item of source) {
+    if (typeof item !== 'string') continue;
+    const pattern = item.trim().slice(0, MAX_NEVER_HIDE_PATTERN);
+    if (!pattern) continue;
+    const key = pattern.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(pattern);
+    if (out.length >= MAX_NEVER_HIDE) break;
+  }
+  return out;
+}
+
+function globMatches(toolName, pattern) {
+  let source = '';
+  for (const char of pattern) {
+    if (char === '*') source += '.*';
+    else source += char.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  }
+  try { return new RegExp(`^${source}$`, 'i').test(toolName); } catch { return false; }
+}
 
 function normalizeRules(raw) {
   if (!Array.isArray(raw)) return [];
@@ -152,9 +181,9 @@ function clampConfig(out) {
 function normalizeConfig(raw) {
   const input = raw && typeof raw === 'object' ? raw : {};
   const preset = typeof input.preset === 'string' && PRESETS[input.preset] ? input.preset : 'standard';
-  const out = { ...DEFAULTS, ...PRESETS[preset], preset, rules: [] };
+  const out = { ...DEFAULTS, ...PRESETS[preset], preset, rules: [], neverHideTools: [] };
   for (const [key, fallback] of Object.entries(DEFAULTS)) {
-    if (key === 'preset' || key === 'rules') continue;
+    if (key === 'preset' || key === 'rules' || key === 'neverHideTools') continue;
     const value = input[key];
     if (typeof fallback === 'boolean') {
       if (typeof value === 'boolean') out[key] = value;
@@ -164,6 +193,7 @@ function normalizeConfig(raw) {
   }
   out.preset = preset;
   out.rules = normalizeRules(input.rules);
+  out.neverHideTools = normalizeNeverHideTools(input.neverHideTools);
   return clampConfig(out);
 }
 
@@ -178,6 +208,17 @@ const CORE_TOOLS = new Set([
   'web_search', 'web_fetch',
   'present', 'ask_user_question', 'skill', 'cordis_inspect', 'load_workspace_dependencies',
 ]);
+
+// QQ bridge tools are used by QQ sessions whose user prompt rarely mentions QQ,
+// so they must never depend on keyword-based group activation. Prefix matching
+// covers both mcp__snowluma__* and mcp__snowluma-host__*.
+const ALWAYS_VISIBLE_PREFIXES = ['mcp__snowluma'];
+function isAlwaysVisibleTool(toolName, config) {
+  if (typeof toolName !== 'string') return false;
+  if (CORE_TOOLS.has(toolName) || ALWAYS_VISIBLE_PREFIXES.some((prefix) => toolName.startsWith(prefix))) return true;
+  const patterns = Array.isArray(config?.neverHideTools) ? config.neverHideTools : [];
+  return patterns.some((pattern) => globMatches(toolName, pattern));
+}
 
 // A tool may only be hidden when its group matches. Unknown/new tools stay visible.
 const GROUPS = [
@@ -205,11 +246,6 @@ const GROUPS = [
     id: 'jobs', label: '后台任务',
     match: (n) => ['job_list', 'job_output', 'job_kill'].includes(n),
     hint: /后台任务|后台作业|后台运行|作业|job_|job\b|输出日志|任务输出/i,
-  },
-  {
-    id: 'qq', label: 'QQ 桥接',
-    match: (n) => n.startsWith('mcp__snowluma'),
-    hint: /qq|群聊|群友|私聊|拍一拍|表情包|snowluma|扣扣/i,
   },
   {
     id: 'vision', label: '看图 / OCR / 截图',
@@ -322,10 +358,10 @@ function dynamicGroupForTool(toolName) {
   };
 }
 
-// Static groups always win (QQ / ai-gateway / web-search-safe keep their old
-// groups); only otherwise-unmatched mcp__<server>__<tool> names are dynamic.
+// Always-visible tools (core + QQ/snowluma bridge) are never grouped. Static
+// groups otherwise win; only unmatched mcp__<server>__<tool> names are dynamic.
 function groupFor(toolName, config) {
-  if (typeof toolName !== 'string' || CORE_TOOLS.has(toolName)) return null;
+  if (typeof toolName !== 'string' || isAlwaysVisibleTool(toolName, config)) return null;
   for (const group of GROUPS) {
     if (group.match(toolName)) return group.id;
   }
@@ -353,7 +389,7 @@ const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 const MAX_SESSIONS = 40;
 const MAX_REF_CHARS = 4_000_000;
 const MAX_HISTORY = 32;
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const STATS_SCHEMA = 2;
 const MIN_DEDUPE_GAIN = 64;
 const MAX_LEDGER_ENTRIES = 4096;
@@ -679,6 +715,7 @@ function ensureStatsLoaded() {
       storedPrefs = {
         preset: typeof raw.prefs.preset === 'string' && PRESETS[raw.prefs.preset] ? raw.prefs.preset : '',
         rules: normalizeRules(raw.prefs.rules),
+        neverHideTools: normalizeNeverHideTools(raw.prefs.neverHideTools),
         loaded: true,
       };
     }
@@ -789,6 +826,7 @@ function flushPersist() {
     const prefs = activeConfig ? {
       preset: PRESETS[activeConfig.preset] ? activeConfig.preset : 'standard',
       rules: normalizeRules(activeConfig.rules),
+      neverHideTools: normalizeNeverHideTools(activeConfig.neverHideTools),
     } : undefined;
     const payload = JSON.stringify({
       schema: STATS_SCHEMA, updatedAt: Date.now(), legacy: legacySummary || undefined,
@@ -1234,6 +1272,7 @@ function buildStatsPayload(cfg) {
       enabled: options.enabled !== false,
       preset: PRESET_NAMES.includes(options.preset) ? options.preset : 'standard',
       rules: normalizeRules(options.rules),
+      neverHideTools: normalizeNeverHideTools(options.neverHideTools),
       oldThreshold: options.oldThreshold,
       oldHead: options.oldHead,
       oldTail: options.oldTail,
@@ -1509,7 +1548,7 @@ function handleTool(args, exec, config) {
   if (action === 'load' || action === 'unload') {
     if (!config.hideToolGroups) return '工具组折叠已关闭，无需加载或卸载。';
     const requested = Array.isArray(args.groups) ? args.groups : (typeof args.groups === 'string' ? args.groups.split(/[,，\s]+/) : []);
-    if (!requested.length) return `${action} 需要 groups 数组，例如 ["qq","schedule"]、["mcp__snowluma__qq_send_message"] 或 ["all"]。`;
+    if (!requested.length) return `${action} 需要 groups 数组，例如 ["vision","schedule"] 或 ["all"]。`;
     const rows = toolGroupRows(state, config);
     const groupIds = new Set(rows.map((row) => row.id));
     const touched = [];
@@ -1593,7 +1632,12 @@ const TOGGLE_KEYS = new Set([
 ]);
 
 function persistPrefsFromConfig(cfg) {
-  storedPrefs = { preset: cfg.preset, rules: normalizeRules(cfg.rules), loaded: true };
+  storedPrefs = {
+    preset: cfg.preset,
+    rules: normalizeRules(cfg.rules),
+    neverHideTools: normalizeNeverHideTools(cfg.neverHideTools),
+    loaded: true,
+  };
 }
 
 function sendJson(response, status, payload) {
@@ -1652,6 +1696,12 @@ async function handleControlRequest(request, cfg, ctx) {
     if (!Array.isArray(body.rules)) throw new Error('invalid-rules');
     cfg.rules = normalizeRules(body.rules);
     persistPrefsFromConfig(cfg);
+  } else if (action === 'neverHideTools') {
+    const raw = body.neverHideTools !== undefined ? body.neverHideTools : body.patterns;
+    if (!Array.isArray(raw) && typeof raw !== 'string') throw new Error('invalid-never-hide-tools');
+    cfg.neverHideTools = normalizeNeverHideTools(raw);
+    persistPrefsFromConfig(cfg);
+    syncAllAgents(activeCtx || ctx, cfg);
   } else if (action === 'toggle') {
     const key = typeof body.key === 'string' ? body.key : '';
     if (!TOGGLE_KEYS.has(key) || typeof body.value !== 'boolean') throw new Error('invalid-toggle');
@@ -2228,6 +2278,7 @@ export function apply(ctx, config) {
     const merged = { ...rawConfig };
     if (storedPrefs.preset && PRESETS[storedPrefs.preset]) merged.preset = storedPrefs.preset;
     if (Array.isArray(storedPrefs.rules)) merged.rules = storedPrefs.rules;
+    if (Array.isArray(storedPrefs.neverHideTools)) merged.neverHideTools = storedPrefs.neverHideTools;
     cfg = normalizeConfig(merged);
   }
   activeConfig = cfg;

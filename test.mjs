@@ -58,12 +58,15 @@ assert.equal(T.DEFAULTS.dedupeResults, true);
 assert.equal(T.DEFAULTS.oldThreshold, 1800);
 assert.equal(T.normalizeConfig({ dedupeResults: false }).dedupeResults, false);
 assert.equal(T.normalizeConfig({ dedupeResults: 'no' }).dedupeResults, true);
-assert.equal(T.groupFor('mcp__snowluma__qq_send_message', cfg), 'qq');
+assert.equal(T.groupFor('mcp__snowluma__qq_send_message', cfg), null);
+assert.equal(T.groupFor('mcp__snowluma-host__snowluma_status', cfg), null);
+assert.equal(T.groupFor('mcp__snowluma_qq_extra', cfg), null);
 assert.equal(T.groupFor('mcp__ai-gateway__chat', cfg), 'ai');
 assert.equal(T.groupFor('mcp__acme__lookup', cfg), 'mcp:acme');
 assert.equal(T.groupFor('ops_bash', cfg), null);
 assert.equal(T.groupFor('run_code', cfg), null);
-assert.ok(T.GROUPS.length >= 18);
+assert.ok(T.GROUPS.length >= 17);
+assert.equal(T.GROUPS.some((g) => g.id === 'qq'), false);
 ok('defaults/groups');
 
 // --- pre-step real surface replacement, tier guards, dedupe, recall ---
@@ -235,9 +238,11 @@ function makeHost() {
   apply(ctx, {});
   let visible = tools.getAll(existing).map((t) => t.name);
   assert.ok(visible.includes('ops_bash') && visible.includes('new_tool') && visible.includes('run_code'));
-  assert.ok(!visible.includes('mcp__snowluma__qq_send_message') && !visible.includes('vision_ocr'));
+  assert.ok(visible.includes('mcp__snowluma__qq_send_message'), 'QQ/snowluma bridge stays visible');
+  assert.ok(!visible.includes('vision_ocr') && !visible.includes('schedule_list'));
   const firstDeny = tools.restrictCalls.at(-1).filter.deny;
   assert.ok(!firstDeny.includes('run_code') && !firstDeny.includes('ops_bash'));
+  assert.ok(!firstDeny.includes('mcp__snowluma__qq_send_message'), 'QQ/snowluma bridge is never restricted');
   // new agent is restricted at creation
   const created = makeAgent('created');
   await ctx.emit('agent/created', { agent: created });
@@ -245,7 +250,7 @@ function makeHost() {
   // load through actual tool execution then post-execute hook; next capture sees group
   const result = { kind: 'accept' };
   const next = async () => ({ kind: 'accept' });
-  const args = { action: 'load', groups: ['qq', 'vision_ocr'] };
+  const args = { action: 'load', groups: ['schedule', 'vision_ocr'] };
   const text = await ctx.tool.execute(args, { agent: created, callId: 'ts1', name: 'token_saver' });
   assert.match(text, /已加载/);
   const post = ctx.handlers.get('tools/post-execute')[0];
@@ -253,15 +258,15 @@ function makeHost() {
   const decision = await post({ name: 'token_saver', callId: 'ts1', agent: created, arguments: args }, result, async () => { passedNext++; return next(); });
   assert.equal(decision.kind, 'accept'); assert.equal(passedNext, 1);
   visible = tools.getAll(created).map((t) => t.name);
-  assert.ok(visible.includes('mcp__snowluma__qq_send_message') && visible.includes('vision_ocr'), 'load active before tool returns / next request');
-  assert.ok(!visible.includes('schedule_list'));
+  assert.ok(visible.includes('mcp__snowluma__qq_send_message') && visible.includes('vision_ocr') && visible.includes('schedule_list'), 'load active before tool returns / next request');
   const st = JSON.parse(T.handleTool({ action: 'status' }, { agent: created }, cfg));
-  assert.ok(st.loadedGroups.includes('qq') && st.toolGroups.find((g) => g.id === 'qq').loaded === true);
+  assert.ok(st.loadedGroups.includes('vision') && st.toolGroups.find((g) => g.id === 'vision').loaded === true);
   assert.equal(st.totals.requests, 0);
   // unload again
-  await ctx.tool.execute({ action: 'unload', groups: ['qq', 'vision_ocr'] }, { agent: created, callId: 'ts2' });
+  await ctx.tool.execute({ action: 'unload', groups: ['schedule', 'vision_ocr'] }, { agent: created, callId: 'ts2' });
   await post({ name: 'token_saver', callId: 'ts2', agent: created, arguments: { action: 'unload' } }, result, next);
   assert.ok(!tools.getAll(created).map((t) => t.name).includes('vision_ocr'));
+  assert.ok(tools.getAll(created).map((t) => t.name).includes('mcp__snowluma__qq_send_message'));
   // load all removes restriction; hideToolGroups:false disposes
   await ctx.tool.execute({ action: 'load', groups: ['all'] }, { agent: created, callId: 'ts3' });
   await post({ name: 'token_saver', callId: 'ts3', agent: created, arguments: {} }, result, next);
@@ -301,7 +306,7 @@ function makeHost() {
   const state = T.sessionState('persist');
   const msgs = s.deriveMessages();
   const visible = [tool('read'), tool('write')];
-  const hiddenSchemas = new Map([['vision_ocr', 500], ['mcp__snowluma__qq_send_message', 700]]);
+  const hiddenSchemas = new Map([['vision_ocr', 500], ['schedule_list', 700]]);
   state.toolSchemaChars = hiddenSchemas;
   const opts = { sessionId: 'persist', provider: 'deepseek', model: 'deepseek-flash', messages: msgs, tools: visible };
   const sentMsg = msgs.reduce((n, m) => n + txt(m).length, 0);
@@ -310,7 +315,7 @@ function makeHost() {
   T.reset(); T.setStatsFile(statsFile); T.ensureStatsLoaded();
   const s2 = fakeSession('persist', makeHistory(true));
   await T.onPreStep({ agent: { session: s2 } }, async () => undefined, cfg, {});
-  const st = T.sessionState('persist'); st.toolSchemaChars = hiddenSchemas; st.loadedGroups.add('qq');
+  const st = T.sessionState('persist'); st.toolSchemaChars = hiddenSchemas; st.loadedGroups.add('schedule');
   const msgs2 = s2.deriveMessages();
   const r = T.recordRequest({ sessionId: 'persist', provider: 'deepseek', model: 'deepseek-flash', messages: msgs2, tools: visible }, st, cfg);
   assert.ok(r.resultsCharsSaved > 0 && r.dedupedResults === 1 && r.dedupCharsSaved > 0);
@@ -335,12 +340,12 @@ function makeHost() {
   assert.equal(flushed, true, 'atomic flush succeeds');
   const disk = JSON.parse(fs.readFileSync(statsFile, 'utf8'));
   assert.equal(disk.schema, 2); assert.equal(disk.sessions[0].totals.dedupedResults, 35);
-  assert.deepEqual(disk.sessions[0].loadedGroups, ['qq']);
+  assert.deepEqual(disk.sessions[0].loadedGroups, ['schedule']);
   const payload = T.buildStatsPayload(cfg);
-  assert.equal(payload.version, '2.1.0'); assert.equal(payload.schemaVersion, 2);
+  assert.equal(payload.version, '2.1.1'); assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.config.dedupeResults, true);
   assert.ok(payload.overall.dedupCharsSaved > 0 && payload.overall.dedupedResults === 35);
-  assert.ok(payload.sessions[0].loadedGroups.includes('qq') && payload.sessions[0].toolGroups.some((g) => g.id === 'qq' && g.loaded));
+  assert.ok(payload.sessions[0].loadedGroups.includes('schedule') && payload.sessions[0].toolGroups.some((g) => g.id === 'schedule' && g.loaded));
   const expectedSaved = payload.overall.savedChars;
   // reload twice must not double apply
   T.reset(); T.setStatsFile(statsFile); T.ensureStatsLoaded(); T.ensureStatsLoaded();
@@ -349,7 +354,7 @@ function makeHost() {
   assert.equal(restored.totals.messageCharsSaved, st.totals.messageCharsSaved);
   assert.equal(restored.totals.toolsCharsSaved, st.totals.toolsCharsSaved);
   assert.equal(restored.totals.dedupCharsSaved, st.totals.dedupCharsSaved);
-  assert.equal(restored.loadedGroups.has('qq'), true);
+  assert.equal(restored.loadedGroups.has('schedule'), true);
   assert.equal(T.summarizeTotals(restored.totals).savedChars, expectedSaved);
   ok('request accounting/conservation/restart/dedupe persistence fields/history cap');
 }
@@ -635,9 +640,18 @@ function makeHost() {
   assert.equal(cc.rules.length, 1); assert.equal(r3.payload.config.rules[0].value, 'web_fetch');
   const r4 = await T.handleControlRequest({ body: { action: 'toggle', key: 'hideToolGroups', value: false } }, cc, {});
   assert.equal(r4.payload.config.hideToolGroups, false);
+  const r5 = await T.handleControlRequest({ body: { action: 'neverHideTools', neverHideTools: ['qq_*', 'mcp__github__*', 'qq_*', '   '] } }, cc, {});
+  assert.deepEqual(cc.neverHideTools, ['qq_*', 'mcp__github__*']);
+  assert.deepEqual(r5.payload.config.neverHideTools, ['qq_*', 'mcp__github__*']);
+  assert.deepEqual(T.normalizeConfig({ neverHideTools: 'alpha_*, beta_*\n ALPHA_*' }).neverHideTools, ['alpha_*', 'beta_*']);
+  assert.equal(T.groupFor('qq_custom_send', cc), null);
+  assert.equal(T.groupFor('mcp__github__create_issue', cc), null);
+  assert.equal(T.groupFor('mcp__github__create_issue', { ...cc, neverHideTools: [] }), 'mcp:github');
+  assert.equal(T.groupFor('vision_ocr', cc), 'vision');
+  assert.equal(T.groupFor('mcp__snowluma__qq_send_message', { ...cc, neverHideTools: [] }), null);
   await assert.rejects(() => T.handleControlRequest({ body: { action: 'preset', preset: 'bad' } }, cc, {}), /invalid-preset/);
   await assert.rejects(() => T.handleControlRequest({ body: { action: 'unknown' } }, cc, {}), /unknown-action/);
-  ok('v2.1 control endpoint: preset, pause, rules, toggle and validation');
+  ok('v2.1 control endpoint: preset, pause, rules, toggle, neverHideTools and validation');
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

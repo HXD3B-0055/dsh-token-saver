@@ -20,7 +20,7 @@
 
 每次请求都会重发工具定义和旧的工具输出。刚拿到时有用，几轮以后就是重复的负担。Token Saver 在 DSH 会话层削掉这部分冗余，不改你的提示词，也不把数据藏起来。
 
-- **18 类可选工具，按需加载。** 桌面控制、子代理、QQ、生图、工作流等专门工具默认不向模型展示，需要时再放出来。核心工具和未识别的工具始终可见。
+- **17 类可选工具，按需加载。** 桌面控制、子代理、生图、工作流等专门工具默认不向模型展示，需要时再放出来。核心工具、未识别的工具以及 QQ / snowluma 桥接工具（`mcp__snowluma__*`、`mcp__snowluma-host__*`）始终可见。其他工具也可以在插件配置的 `neverHideTools` 或看板「自定义规则」里填工具名/通配符（如 `mcp__github__*`），加入永不折叠名单。
 - **工具结果三档阈值、可回查压缩。** 旧轮、上一轮、当前轮各有一套长度预算。超长结果保留头尾并附 `ref`，`recall` 可以分页取原文或搜索。
 - **完全相同的旧结果折叠。** 严格够旧的重复工具结果变成一条“同前文”墓碑，也带 `ref`。整理掉终端控制符、行尾空白等差异后文本一致，或者格式化 JSON 与紧凑 JSON 等价，都算重复。
 - **手动、透明。** `token_saver` 提供 `status`、`list`、`load`、`unload`、`recall`；加载了哪些组按会话保存。
@@ -48,7 +48,7 @@ flowchart LR
     J["token_saver recall"] --> K["按会话的内存 ref<br/>找不到则查原始会话日志"]
 ```
 
-1. **把 schema 收起来，能力还在。** 用 DSH 的 agent 作用域工具限制，只把已识别的可选工具从该 agent 的工具清单里移除，并不卸载。模型可以调用 `token_saver({ "action": "load", "groups": ["qq"] })` 把一组工具放回来，`unload` 再收起。新限制在本次 `token_saver` 返回前已同步生效，下一次模型步骤即可看到；已加载的组会写入统计文件。
+1. **把 schema 收起来，能力还在。** 用 DSH 的 agent 作用域工具限制，只把已识别的可选工具从该 agent 的工具清单里移除，并不卸载。模型可以调用 `token_saver({ "action": "load", "groups": ["schedule"] })` 把一组工具放回来，`unload` 再收起。QQ / snowluma 桥接工具不归组，始终可见。新限制在本次 `token_saver` 返回前已同步生效，下一次模型步骤即可看到；已加载的组会写入统计文件。
 
 2. **在会话可见表面上压缩旧工具结果。** 每次模型步骤前，插件查看已保存的 `tool/result` 事件。超预算的候选先做文本整理和按需 JSON 压紧，再替换为带 `ref` 的标记加头尾摘要。追加式原始事件一个字也不改：插件通过 DSH 官方 `compaction/prune` 记录和冻结后的 `surface replace` 才改变可见表面。
 
@@ -162,7 +162,7 @@ dsh plugin --profile <profile> add <spec>
 2. 让模型调用 `token_saver` 的 `status`，或者自己直接调用——`token_saver` 始终可见。用 `list` 看当前藏了哪些组，只加载这个会话需要的：
 
    ```json
-   { "action": "load", "groups": ["qq", "schedule"] }
+   { "action": "load", "groups": ["schedule"] }
    ```
 
    `unload` 接同样的组名或工具名，再收起来；`{ "action": "load", "groups": ["all"] }` 则全部展示，`*` 是 `all` 的别名。认不出的名字会列出来，不会乱猜。
@@ -209,6 +209,7 @@ dsh plugin --profile <profile> add <spec>
 | `enabled` | `true` | 总开关，控制后续压缩、工具限制与请求记录。设为 `false` 会停止继续优化并释放限制。 |
 | `preset` | `"standard"` | 省 Token 预设：`light` / `standard` / `aggressive`。配置里单独写的阈值会覆盖预设值。 |
 | `rules` | `[]` | 最多 50 条 never/always 规则，可按工具名、纯文本或正则匹配；`never` 优先于 `always`，详见上文规则说明。 |
+| `neverHideTools` | `[]` | 永不折叠名单：最多 30 个工具名或 `*` 通配符（如 `qq_*`、`mcp__github__*`），不区分大小写。命中的工具不受「按需展示」影响、始终留给模型；也可在看板「自定义规则」卡片里增删。QQ / snowluma 工具已内置保护，无需填写。 |
 | `hideToolGroups` | `true` | 用 agent 作用域限制收起已识别的可选组。`false` 时工具全可见，`load`/`unload` 会提示隐藏功能已关闭。 |
 | `compactResults` | `true` | 对工具结果做整理、JSON 压紧和头尾压缩。`false` 时所有结果都不做规范化、JSON 压紧或头尾压缩；非重复项逐字节保留，去重只比较未改动的原始字符串。 |
 | `dedupeResults` | `true` | 折叠够旧的完全相同结果，与 `compactResults` 独立；关闭压缩后，只能匹配未改动的原始文本。 |

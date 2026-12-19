@@ -20,7 +20,7 @@ A local-first, zero-dependency **DeepSeek Harness (DSH)** plugin that gives the 
 
 Every request repeats tool definitions and old tool output. Much of that is useful once, then becomes dead weight in later turns. Token Saver trims that repeated context at the DSH session layer — not by changing your prompts or hiding data from you.
 
-- **18 optional tool groups, loaded on demand.** Desktop control, subagents, QQ, image generation, workflows and other specialised tools are hidden from the model until needed. Core tools and unrecognised tools always stay visible.
+- **17 optional tool groups, loaded on demand.** Desktop control, subagents, image generation, workflows and other specialised tools are hidden from the model until needed. Core tools, unrecognised tools and the QQ/snowluma bridge (`mcp__snowluma__*`, `mcp__snowluma-host__*`) always stay visible. Add more tools to `neverHideTools` in plugin config, or in the dashboard’s Custom rules card, using names or wildcards such as `mcp__github__*`.
 - **Three-tier, reversible result compaction.** Old, recent and current-turn results have separate size budgets. Oversized results keep their beginning and end plus a `ref`; `recall` pages through the original text.
 - **Exact duplicate folding.** Identical old tool results become a short “same as before” tombstone with its own `ref`. Normalized formatting and equivalent pretty-printed/compact JSON count as the same content.
 - **Manual, transparent control.** `token_saver` offers `status`, `list`, `load`, `unload` and `recall`. Loaded groups persist per session.
@@ -48,7 +48,7 @@ flowchart LR
     J["token_saver recall"] --> K["Per-session memory refs<br/>fallback: original session log"]
 ```
 
-1. **Hide schemas, keep capabilities.** DSH's agent-scoped tool restriction removes recognised optional tools from what that agent is offered. Tools are not uninstalled. Use `token_saver({ "action": "load", "groups": ["qq"] })` to bring a group back; `unload` hides it again. The new restriction is installed before the `token_saver` call returns and applies to the next model step. Loaded groups are stored in the statistics file.
+1. **Hide schemas, keep capabilities.** DSH's agent-scoped tool restriction removes recognised optional tools from what that agent is offered. Tools are not uninstalled. Use `token_saver({ "action": "load", "groups": ["schedule"] })` to bring a group back; `unload` hides it again. QQ/snowluma bridge tools are always visible and are not part of any group. The new restriction is installed before the `token_saver` call returns and applies to the next model step. Loaded groups are stored in the statistics file.
 
 2. **Compact old tool results on the session surface.** Before a model step, Token Saver inspects stored `tool/result` events. It normalises text, optionally minifies embedded JSON, and when an eligible result exceeds the tier budget replaces it with a marker plus head and tail. The append-only original is never edited: DSH receives an official `compaction/prune` record and a frozen replacement via `surface replace`.
 
@@ -162,7 +162,7 @@ Then open **Plugins** and enable **Token Saver** if it is not already enabled. R
 2. Ask the model to run `token_saver` with `status`, or call it yourself: it is always visible. `list` shows hidden groups. Load only what this conversation needs:
 
    ```json
-   { "action": "load", "groups": ["qq", "schedule"] }
+   { "action": "load", "groups": ["schedule"] }
    ```
 
    Use `unload` with the same group names or tool names to hide them again, or `{ "action": "load", "groups": ["all"] }` to show everything. `*` is accepted as an alias for `all`. Unknown names are reported, not guessed.
@@ -209,6 +209,7 @@ Options live in the plugin's `config` object in DSH. Defaults are declared by th
 | `enabled` | `true` | Master switch for new compaction, tool restrictions and request recording. `false` stops optimisation going forward and releases tool restrictions. |
 | `preset` | `"standard"` | Saving preset: `light`, `standard` or `aggressive`. Individual threshold keys from config override the preset values. |
 | `rules` | `[]` | Up to 50 never/always rules matching a tool name, plain text or regex. `never` takes priority over `always`; see the rules section above. |
+| `neverHideTools` | `[]` | Up to 30 tool names or `*` wildcards (for example `qq_*` or `mcp__github__*`), case-insensitive. Matching tools ignore on-demand hiding and stay available to the model. Edit them in the dashboard’s Custom rules card or in config. QQ/snowluma tools are protected out of the box and need no entry. |
 | `hideToolGroups` | `true` | Use agent-scoped restrictions for recognised optional groups. `false` leaves all tools visible; `load`/`unload` report that hiding is off. |
 | `compactResults` | `true` | Normalise/minify and head-tail compact tool-result text. `false` applies no normalisation, JSON minification or head/tail compaction to any result; non-duplicates stay byte-for-byte intact, and dedupe compares only untouched raw strings. |
 | `dedupeResults` | `true` | Fold eligible old exact duplicates. Independent of `compactResults`: when compaction is disabled, only untouched raw strings are compared. |

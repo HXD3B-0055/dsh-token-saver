@@ -29,7 +29,7 @@ flowchart TB
         Web["webServer<br/>authenticated GET /token-saver/stats"]
 
         subgraph Host["dsh-token-saver host plugin"]
-            Groups["Group catalogue<br/>18 optional groups + mcp:&lt;server&gt;"]
+            Groups["Group catalogue<br/>17 optional groups + mcp:&lt;server&gt;"]
             Compact["Tier selector + text normaliser<br/>+ JSON minifier"]
             Dedupe["Canonical-text dedupe<br/>prevHuman boundary"]
             Refs["Per-session memory refs<br/>and dedupe seeds"]
@@ -120,7 +120,7 @@ The v1 `llm/stream` cascade was not a supported replacement surface; values pass
 
 ### 4.1 Grouped progressive tool exposure
 
-DSH associates tools with an agent. On registration and each synchronisation, the plugin inspects the current tool ids and classifies recognised optional tools into **18 built-in optional groups**, including desktop control, subagents, QQ bridge, vision, image generation, AI gateway, schedule, workspace/plugin management and others defined by the catalogue. Core and unrecognised tools are not hidden.
+DSH associates tools with an agent. On registration and each synchronisation, the plugin inspects the current tool ids and classifies recognised optional tools into **17 built-in optional groups**, including desktop control, subagents, vision, image generation, AI gateway, schedule, workspace/plugin management and others defined by the catalogue. Core and unrecognised tools are not hidden. QQ/snowluma bridge tools (`mcp__snowluma*`) are treated as always-visible core tools so QQ sessions can call them without a keyword trigger.
 
 When `hideToolGroups` is true, tools in unloaded groups are removed from the agent's offered tool list via the agent-scoped restriction API. They remain installed in the process. When `groupMcpServers` is true, otherwise-unmatched `mcp__<server>__<tool>` names join dynamic group `mcp:<server>`, which can be loaded/unloaded like a built-in group. `groupMcpServers: false` leaves those tools always visible.
 

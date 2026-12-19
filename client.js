@@ -1,5 +1,5 @@
 /**
- * DSH Token Saver client (v2.1.0)
+ * DSH Token Saver client (v2.1.1)
  * Full-width bilingual token savings dashboard: six KPI cards, a three-column
  * workspace (session list, selected session detail, global insights) and
  * responsive fallbacks. All charts are inline SVG/CSS; no external dependencies.
@@ -294,6 +294,17 @@ window.__ModuleLoader__.load({
       'rules.limit': ['最多保存 50 条规则。', 'Up to 50 rules can be saved.'],
       'rules.badRegex': ['正则表达式无效：{message}', 'Invalid regular expression: {message}'],
       'rules.saved': ['规则已保存', 'Rules saved'],
+      'pin.title': ['永不折叠的工具', 'Tools that are never hidden'],
+      'pin.sub': ['这些工具不受「按需展示」影响，始终留在模型可用列表里。支持 * 通配符，比如 qq_*、mcp__github__*。', 'These tools stay available to the model even when on-demand display is on. * wildcards are supported, e.g. qq_* or mcp__github__*.'],
+      'pin.builtin': ['QQ / snowluma MCP 已内置保护，不用手动填写。', 'QQ / snowluma MCP tools are protected out of the box; no entry needed.'],
+      'pin.placeholder': ['工具名或通配符，如 qq_* / mcp__github__*', 'Tool name or wildcard, e.g. qq_* / mcp__github__*'],
+      'pin.add': ['添加', 'Pin'],
+      'pin.remove': ['移除', 'Remove'],
+      'pin.empty': ['除了内置的 QQ 工具，还没有额外锁定其他工具。', 'Beyond built-in QQ tools, no extra tools are pinned yet.'],
+      'pin.need': ['先填工具名或通配符。', 'Enter a tool name or wildcard first.'],
+      'pin.limit': ['最多锁定 30 个工具/通配符。', 'Up to 30 tools or patterns can be pinned.'],
+      'pin.saved': ['永不折叠名单已保存并生效', 'Protected-tools list saved and active'],
+      'pin.bad': ['工具名只能写字母、数字、下划线、短横线，和 * 通配符。', 'Use letters, digits, underscore, hyphen, and * wildcards only.'],
       'requests.prev': ['上一页', 'Previous'],
       'requests.next': ['下一页', 'Next'],
       'requests.page': ['第 {page} / {pages} 页', 'Page {page} of {pages}'],
@@ -1563,6 +1574,9 @@ window.__ModuleLoader__.load({
       const [target, setTarget] = useState('tool');
       const [value, setValue] = useState('');
       const [localError, setLocalError] = useState('');
+      const pinned = Array.isArray(cfg.neverHideTools) ? cfg.neverHideTools.filter((item) => typeof item === 'string') : [];
+      const [pinValue, setPinValue] = useState('');
+      const [pinError, setPinError] = useState('');
       const addRule = async () => {
         setLocalError('');
         const clean = value.trim();
@@ -1575,6 +1589,17 @@ window.__ModuleLoader__.load({
         if (ok) setValue('');
       };
       const removeRule = (index) => onControl({ action: 'rules', rules: rules.filter((_, i) => i !== index).map((r) => ({ id: r.id, mode: r.mode, target: r.target, value: r.value, enabled: r.enabled !== false })) });
+      const addPin = async () => {
+        setPinError('');
+        const clean = pinValue.trim();
+        if (!clean) { setPinError(t('pin.need')); return; }
+        if (!/^[A-Za-z0-9_*.-]+$/.test(clean)) { setPinError(t('pin.bad')); return; }
+        if (pinned.some((item) => item.toLowerCase() === clean.toLowerCase())) { setPinValue(''); return; }
+        if (pinned.length >= 30) { setPinError(t('pin.limit')); return; }
+        const ok = await onControl({ action: 'neverHideTools', neverHideTools: [...pinned, clean] });
+        if (ok) setPinValue('');
+      };
+      const removePin = (index) => onControl({ action: 'neverHideTools', neverHideTools: pinned.filter((_, i) => i !== index) });
       return h('section', { className: 'dts-card dts-rules' },
         h(PanelHead, { icon: 'shield', color: COLORS.blue, title: t('rules.title'), sub: t('rules.sub') }),
         h('div', { className: 'dts-rule-form' },
@@ -1595,7 +1620,26 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dts-rule-target' }, t(`rules.target.${rule.target}`)),
             h('code', { className: 'dts-rule-value', title: rule.value }, rule.value),
             h('button', { type: 'button', className: 'dts-rule-remove', disabled: busy, onClick: () => removeRule(index), 'aria-label': t('rules.remove') }, '×'))))
-          : h('p', { className: 'dts-panel-empty' }, t('rules.empty')));
+          : h('p', { className: 'dts-panel-empty' }, t('rules.empty')),
+        h('div', { className: 'dts-pin-block' },
+          h('div', { className: 'dts-pin-head' },
+            h('span', { className: 'dts-pin-title' }, t('pin.title')),
+            h('span', { className: 'dts-pin-sub' }, t('pin.sub'))),
+          h('div', { className: 'dts-pin-form' },
+            h('input', {
+              className: 'dts-input', type: 'text', value: pinValue, maxLength: 128, placeholder: t('pin.placeholder'),
+              onChange: (event) => setPinValue(event.target.value),
+              onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); addPin(); } },
+              'aria-label': t('pin.title'),
+            }),
+            h('button', { type: 'button', className: 'dts-btn dts-btn-primary', disabled: busy, onClick: addPin }, t('pin.add'))),
+          pinError ? h('p', { className: 'dts-rules-error', role: 'alert' }, pinError) : null,
+          pinned.length
+            ? h('div', { className: 'dts-pin-list' }, pinned.map((pattern, index) => h('span', { key: pattern, className: 'dts-pin-chip' },
+              h('code', { title: pattern }, pattern),
+              h('button', { type: 'button', disabled: busy, onClick: () => removePin(index), 'aria-label': `${t('pin.remove')} ${pattern}` }, '×'))))
+            : h('p', { className: 'dts-panel-empty' }, t('pin.empty')),
+          h('p', { className: 'dts-pin-builtin' }, t('pin.builtin'))));
     }
 
     function BillCard({ daily, overall, lang, t }) {
@@ -2046,6 +2090,17 @@ window.__ModuleLoader__.load({
 .dts-rule-value{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dts-text2);font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:10.5px}
 .dts-rule-remove{flex:0 0 auto;width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--dts-text3);font-size:15px;line-height:1;cursor:pointer}
 .dts-rule-remove:hover{border-color:rgba(229,139,139,.3);background:rgba(229,139,139,.08);color:#e58b8b}
+.dts-pin-block{margin-top:14px;padding-top:13px;border-top:1px solid var(--dts-border)}
+.dts-pin-head{display:flex;flex-direction:column;gap:4px}
+.dts-pin-title{font-size:12px;font-weight:650;color:var(--dts-text)}
+.dts-pin-sub{font-size:10.5px;line-height:1.55;color:var(--dts-text3)}
+.dts-pin-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:9px}
+.dts-pin-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.dts-pin-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 5px 3px 8px;border:1px solid rgba(75,212,162,.28);border-radius:999px;background:rgba(34,176,125,.08);color:#4bd4a2;font-size:10.5px}
+.dts-pin-chip code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+.dts-pin-chip button{flex:0 0 auto;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font-size:13px;line-height:1;cursor:pointer;opacity:.75}
+.dts-pin-chip button:hover{background:rgba(75,212,162,.16);opacity:1}
+.dts-pin-builtin{margin-top:8px!important;font-size:10px;line-height:1.5;color:var(--dts-text3)}
 .dts-bill-summary{display:flex;align-items:stretch;flex-wrap:wrap;gap:10px;margin-top:13px}
 .dts-bill-stat{flex:1 1 120px;min-width:0;padding:9px 11px;border:1px solid var(--dts-border);border-radius:10px;background:rgba(148,163,184,.035)}
 .dts-bill-stat strong{display:inline-block;margin-top:2px;color:var(--dts-text);font-size:16px;font-weight:680;letter-spacing:-.02em}
@@ -2449,7 +2504,8 @@ window.__ModuleLoader__.load({
         ? data.sessions.filter((session) => session && typeof session === 'object')
         : [];
       const generatedAt = data ? data.generatedAt : undefined;
-      const version = data && data.version ? String(data.version) : '2.0.1';
+      const version = data && data.version ? String(data.version) : '2.1.1';
+      const controlRequest = useCallback((body) => body && onControl(body.action, body), [onControl]);
       const footer = h('footer', { className: 'dts-footer' },
         h('span', { className: 'dts-footer-mark', 'aria-hidden': 'true' }, h(Icon, { name: 'shield', size: 14 })),
         h('div', null,
@@ -2489,6 +2545,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dts-spinner dts-spinner-sm', 'aria-hidden': 'true' }), t('refreshing')) : null,
           h(Workbench, {
             data, lang, t, loading, selectedId, onSelect: setSelectedId, search, onSearch: setSearch,
+            controlBusy, controlMessage, controlError, onControl: controlRequest, onRefresh: load,
           }));
       }
       return h('div', { className: 'dts-shell' },
@@ -2530,7 +2587,7 @@ window.__ModuleLoader__.load({
       });
       return {
         name: 'dsh-token-saver-client',
-        version: '2.1.0',
+        version: '2.1.1',
         components: { SavingsPage },
       };
     }
@@ -2546,7 +2603,7 @@ window.__ModuleLoader__.load({
         shortId, cleanTitle, modelLabel, latestOf, peakPercentOf, dedupOf, dedupeCountText, splitResultSavings, configFlags,
         normalizeTotals, normalizeRequest, normalizeSession, normalizePayload,
         buildExportFilename, canExportJson, exportJsonFile, formatError, errorFromException,
-        SavingsPage, Dashboard, apply,
+        SavingsPage, Dashboard, Workbench, RulesCard, ControlBar, apply,
       },
     };
   },

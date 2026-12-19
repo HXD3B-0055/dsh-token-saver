@@ -93,7 +93,7 @@ test('module loader contract: id, lazy react require, inject, version and two re
   assert.deepEqual(registered[1].options, { name: 'main', key: 'token-saver' });
   assert.equal(registered[1].component, mod.__testing.SavingsPage);
   assert.equal(result.name, 'dsh-token-saver-client');
-  assert.equal(result.version, '2.1.0');
+  assert.equal(result.version, '2.1.1');
   assert.equal(result.components.SavingsPage, mod.__testing.SavingsPage);
   const second = exerciseApply(mod);
   assert.equal(second.registered.length, 2, 'apply must be repeatable without leaking registrations');
@@ -334,7 +334,7 @@ test('frozen schemaVersion 2 payload accepts totals/lastRequest/loadedGroups and
   const h = loadClient({}).mod.__testing;
   const at = 1760000000000;
   const payload = h.normalizePayload({
-    schemaVersion: 2, generatedAt: at, version: '2.1.0',
+    schemaVersion: 2, generatedAt: at, version: '2.1.1',
     totals: { requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 },
     config: { enabled: true, hideToolGroups: true, compactResults: true, dedupeResults: true, groupMcpServers: true, jsonMinifyThreshold: 1500 },
     sessions: [{ id: 's1', requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80, loadedGroups: ['mcp:github(3)', 'vision(4)'], lastRequest: { at, baseChars: 1000, sentChars: 600, toolsBeforeChars: 250, toolsAfterChars: 150, messageCharsBefore: 750, messageCharsAfter: 450, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 }, history: [] }],
@@ -384,7 +384,7 @@ test('export filename and client-only Blob download work; unsupported environmen
     revokeObjectURL(href) { events.push(`revoke:${href}`); },
   };
   const h = loadClient({ document, URL: URLStub, Blob: BlobStub }).mod.__testing;
-  const data = { ok: true, version: '2.1.0', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
+  const data = { ok: true, version: '2.1.1', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
   assert.equal(h.canExportJson(), true);
   assert.equal(h.exportJsonFile(data), true);
   const blob = events.find((item) => Array.isArray(item))[1];
@@ -425,4 +425,23 @@ test('dashboard layout fills wide panes via container queries without the old 15
   assert.match(css, /\.dts-sessions-fill\{/);
   assert.match(source, /className: 'dts-bottom-band dts-bottom-rich'/);
   assert.match(source, /className: 'dts-shell'/);
+});
+
+test('dashboard passes control handlers to workbench and rules card renders never-hide tools', () => {
+  assert.match(source, /const controlRequest = useCallback\(\(body\) => body && onControl\(body\.action, body\)/);
+  assert.match(source, /h\(Workbench, \{[\s\S]*?controlBusy, controlMessage, controlError, onControl: controlRequest/);
+  assert.match(source, /action: 'neverHideTools'/);
+  const harness = makeReact();
+  const h = loadClient({ react: harness.React }).mod.__testing;
+  const t = (key, vars) => h.translate('zh', key, vars);
+  const tree = harness.render(h.RulesCard, {
+    config: { rules: [], neverHideTools: ['qq_*', 'mcp__github__*'] },
+    t, busy: false, onControl: async () => true,
+  });
+  const serialized = JSON.stringify(tree);
+  assert.match(serialized, /dts-pin-block/);
+  assert.match(serialized, /qq_\*/);
+  assert.match(serialized, /mcp__github__\*/);
+  assert.equal(h.translate('en', 'pin.title'), 'Tools that are never hidden');
+  assert.equal(h.translate('zh', 'pin.title'), '永不折叠的工具');
 });

@@ -9,3 +9,4 @@
         compactResults: true
         dedupeResults: true
         groupMcpServers: true
+        neverHideTools: []
