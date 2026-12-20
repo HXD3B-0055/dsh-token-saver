@@ -2,13 +2,13 @@
 
 This checklist takes the prepared `token-saver` package to GitHub and npm as **`@hxd3b_23600055/dsh-token-saver@2.0.0`**. Commands are for the maintainer, run from the package directory on the release branch.
 
-> **State of this working copy.** The repository is public at `https://github.com/shichenan23600055-pixel/dsh-token-saver`; `main`, tag `v2.0.0` and the GitHub Release are published, and CI runs on GitHub Actions. npm login succeeded for account `hxd3b_23600055`. npm rejected the unscoped name `dsh-token-saver` as too similar to an existing package (`dsh-tokensaver`), so the package is now scoped as `@hxd3b_23600055/dsh-token-saver`; publish with browser/security-key 2FA (`npm publish --access public`). CI is read-only verification (`.github/workflows/ci.yml`, `permissions: contents: read`); there is no publish workflow or repository secret.
+> **State of this working copy.** The repository is public at `https://github.com/HXD3B-0055/dsh-token-saver`; `main`, tag `v2.0.0` and the GitHub Release are published, and CI runs on GitHub Actions. npm login succeeded for account `hxd3b_23600055`. npm rejected the unscoped name `dsh-token-saver` as too similar to an existing package (`dsh-tokensaver`), so the package is now scoped as `@hxd3b_23600055/dsh-token-saver`; publish with browser/security-key 2FA (`npm publish --access public`). CI is read-only verification (`.github/workflows/ci.yml`, `permissions: contents: read`); there is no publish workflow or repository secret.
 
 ## 0. Decide release identity and ownership
 
 - Package: `@hxd3b_23600055/dsh-token-saver`, scoped to the publisher account; version `2.0.0`; license MIT, copyright `2026 dsh-token-saver contributors`; author `dsh-token-saver contributors`.
 - Compatibility: Node.js `>=20`; DSH `^0.3.0-rc.4` (verified against the installed `0.3.0-rc.4` during development, not against every later DSH release).
-- GitHub owner/repository: `shichenan23600055-pixel/dsh-token-saver`; `package.json` points `repository`, `homepage` and `bugs` there.
+- GitHub owner/repository: `HXD3B-0055/dsh-token-saver`; `package.json` points `repository`, `homepage` and `bugs` there.
 - npm publisher: `hxd3b_23600055`. The unscoped name `dsh-token-saver` was rejected by npm as too similar to the existing `dsh-tokensaver`; publish under the owner's scope with public access and complete the browser/security-key 2FA prompt.
 
 Values such as `<OWNER>`, `<REPO>`, `<profile>`, and the process placeholders below are instructions to fill in, not URLs to publish unresolved.

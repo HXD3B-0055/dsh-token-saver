@@ -6,11 +6,11 @@
   "author": "dsh-token-saver contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shichenan23600055-pixel/dsh-token-saver.git"
+    "url": "git+https://github.com/HXD3B-0055/dsh-token-saver.git"
   },
-  "homepage": "https://github.com/shichenan23600055-pixel/dsh-token-saver#readme",
+  "homepage": "https://github.com/HXD3B-0055/dsh-token-saver#readme",
   "bugs": {
-    "url": "https://github.com/shichenan23600055-pixel/dsh-token-saver/issues"
+    "url": "https://github.com/HXD3B-0055/dsh-token-saver/issues"
   },
   "private": false,
   "publishConfig": {
