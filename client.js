@@ -1,5 +1,5 @@
 /**
- * DSH Token Saver client (v2.1.1)
+ * DSH Token Saver client (v2.3.0)
  * Full-width bilingual token savings dashboard: six KPI cards, a three-column
  * workspace (session list, selected session detail, global insights) and
  * responsive fallbacks. All charts are inline SVG/CSS; no external dependencies.
@@ -336,6 +336,54 @@ window.__ModuleLoader__.load({
       'fallback.untitled': ['未命名', 'Untitled'],
       'fallback.modelPending': ['等待下次请求记录', 'Waiting for the next request'],
       'fallback.noneYet': ['暂无', 'None yet'],
+      'controls.auto': ['自动', 'Auto'],
+      'controls.autoHint': ['按上下文大小自动选档（推荐）', 'Auto-picks a preset from context size (recommended)'],
+      'controls.autoNow': ['当前自动选档 → {preset}（{reason}）', 'Auto now → {preset} ({reason})'],
+      'auto.reason.small': ['短上下文', 'short context'],
+      'auto.reason.medium': ['上下文中等', 'medium context'],
+      'auto.reason.large': ['上下文很大', 'large context'],
+      'auto.reason.precise': ['检测到精确任务', 'precise task detected'],
+      'auto.badge': ['自动选档 · 当前 {preset}', 'Auto · now {preset}'],
+      'usage.title': ['真实用量校准', 'Real usage calibration'],
+      'usage.sub': ['读取模型返回的 usage，看看“4 字符 ≈ 1 Token”的估算偏了多少。', 'Reads model-returned usage to check the 4 chars ≈ 1 token estimate.'],
+      'usage.calibration': ['校准系数（实际输入 ÷ 估算输入）', 'Calibration (actual ÷ estimated input)'],
+      'usage.session': ['当前会话', 'THIS SESSION'],
+      'usage.all': ['全部会话', 'ALL SESSIONS'],
+      'usage.calibrationNote': ['实际输入约为估算的 {ratio} 倍，真实用量比估算{dir}。', 'Actual input is about {ratio}× the estimate; real usage is {dir} than estimated.'],
+      'usage.dirHigh': ['偏高', 'higher'],
+      'usage.dirLow': ['偏低', 'lower'],
+      'usage.dirEven': ['基本一致', 'about even'],
+      'usage.emptyNote': ['这个会话还没收到模型返回的 usage。发一条消息后，这里会显示真实输入、输出与缓存命中。', 'No model usage returned for this session yet. Send a message to populate real input, output and cache-hit figures.'],
+      'usage.input': ['实际输入', 'Actual input'],
+      'usage.output': ['实际输出', 'Actual output'],
+      'usage.cache': ['缓存命中', 'Cache hit'],
+      'usage.samples': ['有 usage 的请求', 'Requests with usage'],
+      'usage.foot': ['有 usage 的请求：估算发 {sent} Tokens → 实际输入 {actual} Tokens（按 4 字符 ≈ 1 Token）。', 'Requests with usage: estimated {sent} Tokens sent → actual input {actual} Tokens (at 4 chars ≈ 1 token).'],
+      'usage.waiting': ['等待真实数据', 'Awaiting data'],
+      'timeline.title': ['会话时间线', 'Session timeline'],
+      'timeline.sub': ['把请求、自动选档、预算拦截、召回与设置连成一线：一眼看出何时省得最狠。', 'Requests, auto-preset, budget stops, recalls and settings in one line: see where savings peaked at a glance.'],
+      'timeline.empty': ['还没有时间线记录。发一条消息或调整一次设置后就会出现。', 'No timeline entries yet. Send a message or change a setting and they will appear here.'],
+      'timeline.saved': ['省 {pct}', 'Saved {pct}'],
+      'timeline.real': ['真实输入 {tokens}', 'Real input {tokens}'],
+      'timeline.est': ['估省 {chars} 字符', 'Est. {chars} chars saved'],
+      'timeline.peak': ['本会话最狠', 'Session peak'],
+      'timeline.nodes': ['最近 {count} 条', 'Last {count}'],
+      'timeline.event.auto': ['自动选档 → {preset}', 'Auto preset → {preset}'],
+      'timeline.event.budget': ['预算封顶', 'Budget cap'],
+      'timeline.event.preset': ['切换档位', 'Preset changed'],
+      'timeline.event.pause': ['暂停 / 恢复', 'Pause / resume'],
+      'timeline.event.rules': ['更新规则', 'Rules updated'],
+      'timeline.event.tools': ['工具组调整', 'Tool groups changed'],
+      'timeline.event.recall': ['召回原文', 'Recall original'],
+      'timeline.event.search': ['搜索压缩内容', 'Search compacted'],
+      'tuning.title': ['自动档 · 预算封顶', 'Auto · shrink cap'],
+      'tuning.sub': ['控制自动压缩最多能动上下文的多少，以及保留最近几个用户轮不碰。', 'Caps how much compaction may shrink context and protects the most recent user turns.'],
+      'tuning.budget': ['最多压缩（%）', 'Max shrink (%)'],
+      'tuning.reserve': ['保留最近用户轮', 'Keep recent user turns'],
+      'tuning.save': ['保存预算', 'Save budget'],
+      'tuning.saved': ['预算已保存', 'Budget saved'],
+      'config.autoNote': ['自动档 {preset} · {reason}', 'Auto preset {preset} · {reason}'],
+      'config.autoPending': ['发送消息后按上下文自动选档', 'Auto-picks on the next request'],
     };
 
     const LANGS = ['zh', 'en'];
@@ -1019,19 +1067,37 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dts-donut-center', 'aria-hidden': 'true' }, children));
     }
 
-    function KpiCard({ icon, color, label, value, unit, note }) {
+    function LinearGauge({ percent, label, ariaLabel, valueText, subText, tone = 'results' }) {
+      const pct = Math.max(0, Math.min(100, asNumber(percent)));
+      return h('div', { className: `dts-gauge dts-gauge-${tone}`, role: 'img', 'aria-label': ariaLabel || label || '' },
+        h('div', { className: 'dts-gauge-head' },
+          h('span', { className: 'dts-gauge-label' }, label || ''),
+          h('strong', { className: 'dts-gauge-value' }, valueText || '')),
+        h('div', { className: 'dts-gauge-track', 'aria-hidden': 'true' },
+          h('span', { className: 'dts-gauge-fill', style: { width: `${pct}%` } })),
+        h('div', { className: 'dts-gauge-scale', 'aria-hidden': 'true' },
+          [0, 25, 50, 75, 100].map((n) => h('span', { key: n }, `${n}`))),
+        subText ? h('p', { className: 'dts-gauge-sub' }, subText) : null);
+    }
+
+    function KpiCard({ icon, color, label, value, unit, note, index }) {
       return h('article', { className: 'dts-card dts-kpi', style: { '--kpi': color } },
-        h('div', { className: 'dts-kpi-orb', 'aria-hidden': 'true' }),
-        h('div', { className: 'dts-kpi-head' },
-          h('span', { className: 'dts-kpi-icon', 'aria-hidden': 'true' }, h(Icon, { name: icon, size: 17 })),
-          h('h2', null, label)),
-        h('div', { className: 'dts-kpi-value' }, value, unit ? h('span', { className: 'dts-kpi-unit' }, unit) : null),
+        h('div', { className: 'dts-kpi-top' },
+          h('span', { className: 'dts-kpi-icon', 'aria-hidden': 'true' }, h(Icon, { name: icon, size: 16 })),
+          h('span', { className: 'dts-kpi-index', 'aria-hidden': 'true' }, String(index || 1).padStart(2, '0'))),
+        h('h2', null, label),
+        h('div', { className: 'dts-kpi-value' },
+          h('strong', null, value),
+          unit ? h('span', { className: 'dts-kpi-unit' }, unit) : null),
         note ? h('p', { className: 'dts-kpi-note' }, note) : null);
     }
 
     function Header({ lang, onLanguage, loading, onRefresh, onExport, canExport, generatedAt, t }) {
       return h('header', { className: 'dts-header' },
         h('div', { className: 'dts-header-copy' },
+          h('div', { className: 'dts-brandline' },
+            h('span', { className: 'dts-brandmark', 'aria-hidden': 'true' }, h(Icon, { name: 'bolt', size: 13 })),
+            h('span', { className: 'dts-eyebrow' }, 'TOKEN SAVER / LOCAL TELEMETRY')),
           h('h1', null, t('appTitle')),
           h('p', null, t('appSubtitle'))),
         h('div', { className: 'dts-actions' },
@@ -1197,6 +1263,9 @@ window.__ModuleLoader__.load({
             lastUsed ? h('span', { title: fmtFullDateTime(lastUsed, lang) }, h(Icon, { name: 'clock', size: 13 }), t('detail.lastUsed', { time: relativeTime(lastUsed, lang, now) })) : null,
             session.createdAt ? h('span', { title: fmtFullDateTime(session.createdAt, lang) }, `${t('detail.created', { time: relativeTime(session.createdAt, lang, now) })}`) : null,
             h('span', { title: modelLabel(session, lang) }, h(Icon, { name: 'spark', size: 13 }), t('detail.model', { model: modelLabel(session, lang) })),
+            session.auto && ['light', 'standard', 'aggressive'].includes(session.auto.preset)
+              ? h('span', { className: 'dts-detail-auto' }, h(Icon, { name: 'bolt', size: 13 }), t('auto.badge', { preset: t(`controls.${session.auto.preset}`) }))
+              : null,
             toolsSummary ? h('span', { className: 'dts-detail-hidden' }, toolsSummary) : null)),
         h('section', { className: 'dts-card dts-hero' },
           h('div', { className: 'dts-hero-main' },
@@ -1220,11 +1289,13 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dts-chip' }, t('detail.chipResults', { count: fmt(session.compactedResults, lang) })),
               dedupOf(session).active ? h('span', { className: 'dts-chip' }, t('detail.chipDedupe', { count: fmt(dedupOf(session).count, lang) })) : null,
               peakPct > 0 ? h('span', { className: 'dts-chip' }, t('detail.chipPeak', { pct: fmtPct(peakPct) })) : null)),
-          h('div', { className: 'dts-hero-ring' },
-            h(Donut, { percent: savedPercent, size: 154, stroke: 13, color: COLORS.results, label: donutAria, ariaLabel: donutAria },
-              h('strong', { className: 'dts-donut-pct' }, fmtPct(savedPercent)),
-              h('span', { className: 'dts-donut-label' }, t('detail.donutTop')),
-              h('span', { className: 'dts-donut-sub' }, t('detail.donutSub', { base: compact(baseTokens, lang), sent: compact(sentTokens, lang) }))))),
+          h('div', { className: 'dts-hero-ring dts-hero-meter' },
+            h(LinearGauge, {
+              percent: savedPercent, label: t('detail.donutTop'), ariaLabel: donutAria,
+              valueText: fmtPct(savedPercent),
+              subText: t('detail.donutSub', { base: compact(baseTokens, lang), sent: compact(sentTokens, lang) }),
+              tone: 'results',
+            }))),
         h('section', { className: 'dts-breakdown', 'aria-labelledby': 'dts-breakdown-heading' },
           h('div', { className: 'dts-breakdown-head' },
             h('div', { className: 'dts-breakdown-title' },
@@ -1435,11 +1506,21 @@ window.__ModuleLoader__.load({
           icon: 'chart', color: COLORS.results, title: t('global.title'),
           sub: t('global.sub', { count: fmt(sessionCount, lang) }),
         }),
-        h('div', { className: 'dts-global-donut' },
-          h(Donut, { percent: savedPercent, size: 156, stroke: 13, color: COLORS.results, label: aria, ariaLabel: aria },
-            h('span', { className: 'dts-donut-tiny' }, t('global.centerTop')),
-            h('strong', { className: 'dts-donut-total' }, compact(savedTokens, lang)),
-            h('span', { className: 'dts-donut-tiny' }, t('global.centerSub')))),
+        h('div', { className: 'dts-global-hero', role: 'img', 'aria-label': aria },
+          h('div', { className: 'dts-global-total' },
+            h('span', { className: 'dts-global-kicker' }, t('global.centerTop')),
+            h('strong', null, compact(savedTokens, lang)),
+            h('span', { className: 'dts-global-sub' }, t('global.centerSub'))),
+          h('div', { className: 'dts-global-rate' },
+            h('strong', null, fmtPct(savedPercent)),
+            h('span', null, t('detail.donutTop')))),
+        h('div', { className: 'dts-mixbar', 'aria-hidden': 'true' },
+          CATEGORY_META.map((meta) => {
+            const cat = categories[meta.key] || { chars: 0, tokens: 0 };
+            const tokens = asNumber(cat.tokens);
+            const share = savedTokens > 0 ? Math.max(0, tokens / savedTokens * 100) : 0;
+            return h('span', { key: meta.key, style: { width: `${share}%`, background: meta.color } });
+          })),
         h('ul', { className: 'dts-legend', 'aria-label': t('global.title') },
           CATEGORY_META.map((meta) => {
             const cat = categories[meta.key] || { chars: 0, tokens: 0 };
@@ -1533,20 +1614,26 @@ window.__ModuleLoader__.load({
 
     function ControlBar({ config, session, t, busy, message, error, onControl }) {
       const cfg = config && typeof config === 'object' ? config : {};
-      const preset = ['light', 'standard', 'aggressive'].includes(cfg.preset) ? cfg.preset : 'standard';
+      const preset = ['auto', 'light', 'standard', 'aggressive'].includes(cfg.preset) ? cfg.preset : 'auto';
       const paused = !!(session && session.paused);
       const presets = [
+        { key: 'auto', icon: 'spark' },
         { key: 'light', icon: 'shield' },
         { key: 'standard', icon: 'gauge' },
         { key: 'aggressive', icon: 'bolt' },
       ];
+      const autoInfo = preset === 'auto' && session && session.auto && typeof session.auto === 'object' ? session.auto : null;
+      const autoNow = autoInfo && ['light', 'standard', 'aggressive'].includes(autoInfo.preset)
+        ? t('controls.autoNow', { preset: t(`controls.${autoInfo.preset}`), reason: t(`auto.reason.${autoInfo.reason}`) })
+        : t('controls.autoHint');
+      const subtitle = preset === 'auto' ? autoNow : t(`controls.${preset}Hint`);
       return h('section', { className: 'dts-card dts-controls', 'aria-label': t('controls.aria') },
         h('div', { className: 'dts-controls-main' },
           h('div', { className: 'dts-controls-head' },
             h('span', { className: 'dts-controls-icon', 'aria-hidden': 'true' }, h(Icon, { name: 'bolt', size: 16 })),
             h('div', null,
               h('h2', { className: 'dts-controls-title' }, t('controls.title')),
-              h('p', { className: 'dts-controls-sub' }, t(`controls.${preset}Hint`))),
+              h('p', { className: 'dts-controls-sub' }, subtitle)),
             h('div', { className: 'dts-seg', role: 'group', 'aria-label': t('controls.title') },
               presets.map((item) => h('button', {
                 key: item.key, type: 'button', disabled: busy,
@@ -1718,8 +1805,22 @@ window.__ModuleLoader__.load({
           : h('p', { className: 'dts-panel-empty' }, t('waste.empty')));
     }
 
-    function ConfigCard({ config, session, lang, t }) {
+    function ConfigCard({ config, session, lang, t, busy, onControl }) {
       const cfg = config && typeof config === 'object' ? config : {};
+      const [budget, setBudget] = useState(() => String(hasFinite(cfg.maxShrinkPercent) ? asNumber(cfg.maxShrinkPercent) : 65));
+      const [reserve, setReserve] = useState(() => String(hasFinite(cfg.reserveRecentTurns) ? Math.round(asNumber(cfg.reserveRecentTurns)) : 1));
+      useEffect(() => {
+        setBudget(String(hasFinite(cfg.maxShrinkPercent) ? asNumber(cfg.maxShrinkPercent) : 65));
+        setReserve(String(hasFinite(cfg.reserveRecentTurns) ? Math.round(asNumber(cfg.reserveRecentTurns)) : 1));
+      }, [cfg.maxShrinkPercent, cfg.reserveRecentTurns]);
+      const saveTuning = () => {
+        if (!onControl) return;
+        const nextBudget = Math.max(10, Math.min(95, Math.round(Number(budget) || 65)));
+        const nextReserve = Math.max(0, Math.min(5, Math.round(Number(reserve) || 0)));
+        setBudget(String(nextBudget));
+        setReserve(String(nextReserve));
+        onControl({ action: 'tuning', maxShrinkPercent: nextBudget, reserveRecentTurns: nextReserve });
+      };
       const thresholds = [
         { key: 'old', label: t('config.oldThreshold'), note: t('config.oldNote'), value: cfg.oldThreshold },
         { key: 'recent', label: t('config.recentThreshold'), note: t('config.recentNote'), value: cfg.recentThreshold },
@@ -1736,6 +1837,24 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dts-config-label' }, item.label),
             h('strong', null, fmt(item.value, lang), h('small', null, ` ${t('config.unitChars')}`)),
             h('p', null, item.note)))),
+        h('div', { className: 'dts-tuning' },
+          h('div', { className: 'dts-tuning-head' },
+            h('strong', null, t('tuning.title')),
+            h('span', null, t('tuning.sub'))),
+          h('div', { className: 'dts-tuning-row' },
+            h('label', null, h('span', null, t('tuning.budget')),
+              h('input', {
+                className: 'dts-input', type: 'number', min: 10, max: 95, step: 5, value: budget,
+                onChange: (event) => setBudget(event.target.value),
+              })),
+            h('label', null, h('span', null, t('tuning.reserve')),
+              h('select', {
+                className: 'dts-select', value: reserve,
+                onChange: (event) => setReserve(event.target.value),
+              }, [0, 1, 2, 3, 4, 5].map((n) => h('option', { key: n, value: String(n) }, String(n))))),
+            h('button', {
+              type: 'button', className: 'dts-btn dts-btn-primary', disabled: !!busy, onClick: saveTuning,
+            }, t('tuning.save')))),
         h('div', { className: 'dts-flags' },
           configFlags(cfg).map((flag) => {
             const state = t(flag.on ? 'state.on' : 'state.off');
@@ -1748,6 +1867,12 @@ window.__ModuleLoader__.load({
           groups.length
             ? h('div', { className: 'dts-group-tags' }, groups.map((group, index) => h('code', { key: `${group}-${index}` }, group)))
             : h('span', { className: 'dts-groups-none' }, t('config.noGroups'))),
+        session && session.auto && ['light', 'standard', 'aggressive'].includes(session.auto.preset)
+          ? h('p', { className: 'dts-config-auto' }, t('config.autoNote', {
+            preset: t(`controls.${session.auto.preset}`),
+            reason: t(`auto.reason.${session.auto.reason}`),
+          }))
+          : null,
         h('p', { className: 'dts-config-note' }, t('config.note')));
     }
 
@@ -2307,12 +2432,452 @@ window.__ModuleLoader__.load({
   .dts-banner-btn{margin-left:auto}
   .dts-footer{margin-top:17px}
 }
+/* ===== v2.2 — Obsidian Telemetry theme ===== */
+.dts-page{
+  --dts-bg:#edf1f7;
+  --dts-card:#ffffff;
+  --dts-surface:rgba(255,255,255,.76);
+  --dts-surface-strong:#ffffff;
+  --dts-border:rgba(15,35,66,.10);
+  --dts-border-strong:rgba(15,35,66,.19);
+  --dts-text:#0b172a;
+  --dts-text2:#485b75;
+  --dts-text3:#7a8aa1;
+  --dts-accent:#2563eb;
+  --dts-accent-2:#0e93a8;
+  --dts-on-accent:#ffffff;
+  --dts-track:rgba(15,35,66,.08);
+  --dts-green:#0e9f78;
+  --dts-green-ink:#07805f;
+  --dts-glow:rgba(37,99,235,.16);
+  --dts-grid:rgba(15,35,66,.035);
+  --dts-aurora-1:rgba(59,130,246,.14);
+  --dts-aurora-2:rgba(13,148,136,.10);
+  --dts-shadow:0 22px 48px -34px rgba(15,35,66,.28);
+  --dts-inset:inset 0 1px 0 rgba(255,255,255,.9);
+  --dts-chip-bg:rgba(15,35,66,.045);
+  position:relative;padding:24px 26px 18px;
+  color:var(--dts-text);background-color:var(--dts-bg);
+  background-image:
+    radial-gradient(1100px 520px at 6% -12%,var(--dts-aurora-1),transparent 62%),
+    radial-gradient(900px 480px at 98% -16%,var(--dts-aurora-2),transparent 58%),
+    linear-gradient(var(--dts-grid) 1px,transparent 1px),
+    linear-gradient(90deg,var(--dts-grid) 1px,transparent 1px);
+  background-size:auto,auto,46px 46px,46px 46px;
+  background-position:0 0,0 0,0 0,0 0;
+}
+body[data-ds-dark-theme] .dts-page,html[data-theme="dark"] .dts-page{
+  --dts-bg:#050810;
+  --dts-card:#0a111d;
+  --dts-surface:rgba(10,17,30,.78);
+  --dts-surface-strong:rgba(14,24,41,.92);
+  --dts-border:rgba(130,170,255,.12);
+  --dts-border-strong:rgba(130,170,255,.25);
+  --dts-text:#edf3ff;
+  --dts-text2:#9bacc7;
+  --dts-text3:#6c7e9c;
+  --dts-accent:#6aa8ff;
+  --dts-accent-2:#5fe3d2;
+  --dts-on-accent:#05111f;
+  --dts-track:rgba(130,170,255,.10);
+  --dts-green:#4ade9f;
+  --dts-green-ink:#5fe8b0;
+  --dts-glow:rgba(78,140,255,.22);
+  --dts-grid:rgba(130,170,255,.05);
+  --dts-aurora-1:rgba(37,99,235,.20);
+  --dts-aurora-2:rgba(13,148,136,.11);
+  --dts-shadow:0 26px 60px -36px rgba(0,0,0,.8);
+  --dts-inset:inset 0 1px 0 rgba(255,255,255,.055);
+  --dts-chip-bg:rgba(130,170,255,.065);
+}
+.dts-page .dts-card{position:relative;border:1px solid var(--dts-border);border-radius:15px;background:linear-gradient(158deg,var(--dts-surface-strong),var(--dts-surface));box-shadow:var(--dts-shadow),var(--dts-inset)}
+.dts-page .dts-card::before{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--dts-border-strong) 22%,var(--dts-border-strong) 78%,transparent);opacity:.62;pointer-events:none}
+.dts-page .dts-dot{border-radius:2px}
+.dts-page .dts-live-dot{width:5px;height:5px;border-radius:50%;background:var(--dts-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--dts-green) 16%,transparent)}
+.dts-page .dts-panel-head{gap:10px}
+.dts-page .dts-panel-icon{width:26px;height:26px;border-radius:7px;border:1px solid var(--dts-border);background:var(--dts-chip-bg);color:var(--dts-accent-2)}
+.dts-page .dts-panel-heading h2{font-size:12.5px;font-weight:620;letter-spacing:.005em}
+.dts-page .dts-panel-heading p{margin-top:3px;color:var(--dts-text3);font-size:10.5px;line-height:1.55}
+
+/* Header */
+.dts-page .dts-header{align-items:flex-end;gap:16px 24px;padding-bottom:18px;border-bottom:1px solid var(--dts-border)}
+.dts-brandline{display:flex;align-items:center;gap:9px;margin-bottom:11px}
+.dts-brandmark{display:inline-flex;align-items:center;justify-content:center;width:23px;height:23px;flex:0 0 auto;border-radius:6px;border:1px solid var(--dts-border-strong);background:linear-gradient(145deg,var(--dts-surface-strong),var(--dts-surface));color:var(--dts-accent-2);box-shadow:var(--dts-inset)}
+.dts-eyebrow{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:.17em;color:var(--dts-text3);white-space:nowrap}
+.dts-page .dts-header h1{font-size:clamp(25px,2vw,32px);line-height:1.2;font-weight:650;letter-spacing:-.02em;color:var(--dts-text)}
+.dts-page .dts-header p{max-width:900px;margin-top:7px;color:var(--dts-text2);font-size:12.5px;line-height:1.65}
+.dts-page .dts-actions{gap:8px}
+.dts-page .dts-updated{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px;color:var(--dts-text3)}
+.dts-page .dts-lang{gap:2px;padding:3px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-lang-btn{padding:4px 10px;border-radius:5px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dts-text3)}
+.dts-page .dts-lang-btn:hover{background:var(--dts-chip-bg);color:var(--dts-text)}
+.dts-page .dts-lang-btn.is-active{background:var(--dts-text);color:var(--dts-bg)}
+.dts-page .dts-btn{min-height:33px;padding:6px 12px;gap:6px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg);color:var(--dts-text2);font-size:11.5px;font-weight:560;line-height:1.4}
+.dts-page .dts-btn:hover:not(:disabled){border-color:var(--dts-border-strong);background:var(--dts-surface-strong);color:var(--dts-text)}
+.dts-page .dts-btn-primary{border-color:transparent;background:linear-gradient(120deg,var(--dts-accent),var(--dts-accent-2));color:var(--dts-on-accent);font-weight:650;box-shadow:0 10px 26px -14px var(--dts-glow)}
+.dts-page .dts-refresh{background:var(--dts-chip-bg)}
+
+/* KPI cards */
+.dts-page .dts-kpi-grid{gap:12px;margin-top:18px}
+.dts-page .dts-kpi{display:flex;flex-direction:column;overflow:hidden;padding:15px 16px 14px;border-radius:14px;background:linear-gradient(160deg,var(--dts-surface-strong),var(--dts-surface))}
+.dts-page .dts-kpi::after{content:"";position:absolute;left:0;top:0;right:0;height:1px;background:linear-gradient(90deg,var(--kpi),transparent 62%);opacity:.9;pointer-events:none}
+.dts-page .dts-kpi-orb{display:none!important}
+.dts-page .dts-kpi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:13px}
+.dts-page .dts-kpi-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:7px;color:var(--dts-text);background:color-mix(in srgb,var(--kpi) 14%,transparent);border:1px solid color-mix(in srgb,var(--kpi) 24%,transparent)}
+.dts-page .dts-kpi-index{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:.14em;color:var(--dts-text3)}
+.dts-page .dts-kpi h2{margin:0;color:var(--dts-text2);font-size:11px;font-weight:560;line-height:1.4;letter-spacing:.015em}
+.dts-page .dts-kpi-value{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 6px;margin-top:7px;color:var(--dts-text);font-size:clamp(22px,1.75vw,27px);font-weight:660;line-height:1.15;letter-spacing:-.025em;white-space:nowrap}
+.dts-page .dts-kpi-value>strong{font:inherit;color:inherit}
+.dts-page .dts-kpi-unit{margin-left:3px;color:var(--dts-text3);font-size:10.5px;font-weight:500;line-height:1.4;white-space:nowrap}
+.dts-page .dts-kpi-note{margin-top:10px;padding-top:9px;border-top:1px solid var(--dts-border);color:var(--dts-text3);font-size:10.5px;line-height:1.55}
+
+/* Controls */
+.dts-page .dts-controls{margin-top:12px;padding:12px 16px;border-radius:13px}
+.dts-page .dts-controls-main{gap:12px 16px;flex:1 1 540px}
+.dts-page .dts-controls-head{gap:10px}
+.dts-page .dts-controls-icon{width:30px;height:30px;border-radius:8px;border:1px solid var(--dts-border);background:var(--dts-chip-bg);color:var(--dts-accent-2)}
+.dts-page .dts-controls-title{color:var(--dts-text);font-size:12.5px;font-weight:620}
+.dts-page .dts-controls-sub{margin-top:2px!important;color:var(--dts-text3);font-size:10.5px;line-height:1.5}
+.dts-page .dts-seg{gap:2px;padding:3px;border:1px solid var(--dts-border);border-radius:9px;background:var(--dts-chip-bg)}
+.dts-page .dts-seg-btn{gap:5px;padding:5px 11px;border:0;border-radius:6px;background:transparent;color:var(--dts-text3);font-size:11px;font-weight:560;line-height:1.4}
+.dts-page .dts-seg-btn:hover{background:var(--dts-chip-bg);color:var(--dts-text)}
+.dts-page .dts-seg-btn.is-active{background:var(--dts-surface-strong);color:var(--dts-text);box-shadow:var(--dts-inset),0 1px 3px rgba(0,0,0,.16)}
+.dts-page .dts-controls-msg,.dts-page .dts-controls-paused{font-size:10.5px;line-height:1.5}
+.dts-page .dts-pause-btn{min-height:31px;border-radius:8px}
+
+/* Forms */
+.dts-page .dts-input,.dts-page .dts-select{height:32px;padding:0 10px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg);color:var(--dts-text);font-size:11.5px;line-height:1.4}
+.dts-page .dts-select{padding-right:24px}
+.dts-page .dts-input::placeholder{color:var(--dts-text3);opacity:.9}
+.dts-page .dts-select:focus,.dts-page .dts-input:focus{border-color:var(--dts-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--dts-accent) 16%,transparent)}
+.dts-page .dts-rule-item{border-color:var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-rule-list{max-height:172px}
+.dts-page .dts-pin-chip{border-radius:6px;background:var(--dts-chip-bg);border:1px solid var(--dts-border)}
+
+/* Panel interiors */
+.dts-page .dts-search{height:34px;margin-top:12px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-search:focus-within{border-color:var(--dts-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--dts-accent) 15%,transparent)}
+.dts-page .dts-session{padding:10px 11px 9px;border-radius:9px}
+.dts-page .dts-session:hover{background:var(--dts-chip-bg)}
+.dts-page .dts-session.is-selected{border-color:color-mix(in srgb,var(--dts-accent) 34%,transparent);background:color-mix(in srgb,var(--dts-accent) 10%,transparent);box-shadow:inset 2px 0 0 var(--dts-accent)}
+.dts-page .dts-session-bar{height:3px;border-radius:2px;background:var(--dts-track)}
+.dts-page .dts-session-bar>span{border-radius:2px}
+.dts-page .dts-sessions-fill{border-top:1px solid var(--dts-border);margin-top:12px;padding-top:14px;background:none}
+.dts-page .dts-fill-icon{border-radius:8px;background:var(--dts-chip-bg);border:1px solid var(--dts-border);color:var(--dts-accent-2)}
+.dts-page .dts-fill-step{padding:8px 9px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-fill-num{color:var(--dts-accent-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.dts-page .dts-fill-tags span{border:1px solid var(--dts-border);border-radius:6px;background:var(--dts-chip-bg);color:var(--dts-text3)}
+.dts-page .dts-quick-item{padding:9px 9px 8px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-quick-item dd{font-size:12.5px;font-weight:640}
+
+/* Hero */
+.dts-page .dts-hero{align-items:stretch;padding:22px 24px 18px;border-color:var(--dts-border);background:linear-gradient(135deg,color-mix(in srgb,var(--dts-green) 8%,var(--dts-surface-strong)),var(--dts-surface) 62%)}
+.dts-page .dts-hero-main{display:flex;flex-direction:column;justify-content:center}
+.dts-page .dts-hero-eyebrow{color:var(--dts-text2);font-size:10.5px;letter-spacing:.02em}
+.dts-page .dts-hero-number{gap:5px 8px;margin-top:8px}
+.dts-page .dts-hero-number>strong{font-size:clamp(30px,2.35vw,40px);line-height:1.12;font-weight:680;letter-spacing:-.035em;color:var(--dts-green-ink)}
+.dts-page .dts-hero-unit{color:var(--dts-text2);font-size:12px;font-weight:500}
+.dts-page .dts-hero-pill{margin-left:3px;padding:3px 7px;border:1px solid color-mix(in srgb,var(--dts-green) 30%,transparent);border-radius:5px;background:color-mix(in srgb,var(--dts-green) 13%,transparent);color:var(--dts-text);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:650;line-height:1.45;letter-spacing:.05em;text-transform:uppercase}
+.dts-page .dts-hero-line{margin-top:9px;color:var(--dts-text2);font-size:11px;line-height:1.6}
+.dts-page .dts-hero-stats{gap:0;max-width:640px;margin-top:14px;padding-top:11px;border-top:1px solid var(--dts-border)}
+.dts-page .dts-hero-stat{padding:1px 14px;border:0;border-left:1px solid var(--dts-border);border-radius:0;background:transparent}
+.dts-page .dts-hero-stat:first-child{padding-left:0;border-left:0}
+.dts-page .dts-hero-stat>span{color:var(--dts-text3);font-size:10px;line-height:1.4;letter-spacing:.01em}
+.dts-page .dts-hero-stat>strong{margin-top:3px;font-size:13.5px;font-weight:640;letter-spacing:-.01em;color:var(--dts-text)}
+.dts-page .dts-hero-stat small{color:var(--dts-text3);font-size:9.5px;font-weight:450}
+.dts-page .dts-chips{gap:5px;margin-top:12px}
+.dts-page .dts-chip{padding:2px 7px;border:1px solid var(--dts-border);border-radius:5px;background:var(--dts-chip-bg);color:var(--dts-text2);font-size:10px;line-height:1.5}
+.dts-page .dts-hero-ring{flex:0 0 min(38%,320px);min-width:240px;display:flex;align-items:center;justify-content:center}
+.dts-page .dts-gauge{width:100%;display:flex;flex-direction:column;justify-content:center;padding:4px 0 4px 22px;border-left:1px solid var(--dts-border)}
+.dts-gauge-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.dts-gauge-label{color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:600;line-height:1.4;letter-spacing:.12em;text-transform:uppercase}
+.dts-gauge-value{color:var(--dts-green-ink);font-size:29px;line-height:1;font-weight:690;letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dts-gauge-track{position:relative;height:9px;margin-top:14px;border-radius:2px;background:var(--dts-track);overflow:hidden}
+.dts-gauge-track::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),var(--dts-bg) calc(10% - 1px),var(--dts-bg) 10%);opacity:.55;pointer-events:none}
+.dts-gauge-fill{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--dts-green),var(--dts-accent-2))}
+.dts-gauge-scale{display:flex;justify-content:space-between;margin-top:6px;color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:8.5px;font-weight:500;line-height:1;letter-spacing:.04em}
+.dts-gauge-sub{margin-top:12px;color:var(--dts-text3);font-size:10.5px;line-height:1.6}
+
+/* Breakdown & content cards */
+.dts-page .dts-breakdown-title h1,.dts-page .dts-breakdown-title h2{font-weight:620}
+.dts-page .dts-breakdown-title p{color:var(--dts-text3)}
+.dts-page .dts-cat{padding:13px 14px 12px;border:1px solid var(--dts-border);border-radius:10px;background:var(--dts-chip-bg)}
+.dts-page .dts-cat-icon{border-radius:7px}
+.dts-page .dts-cat-value strong{font-weight:680;letter-spacing:-.02em}
+.dts-page .dts-cat-bar{height:4px;border-radius:2px;background:var(--dts-track)}
+.dts-page .dts-cat-bar>span{border-radius:2px}
+.dts-page .dts-latest-highlight{padding:11px 12px;border:1px solid var(--dts-border);border-radius:9px;background:var(--dts-chip-bg)}
+.dts-page .dts-latest-big strong{font-weight:680}
+.dts-page .dts-latest-metrics .dts-latest-metric{border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-chart-foot{border-top:1px solid var(--dts-border)}
+.dts-page .dts-table-card{flex:1 1 auto;display:flex;flex-direction:column}
+.dts-page .dts-table-wrap{flex:1 1 auto;border:1px solid var(--dts-border);border-radius:9px;background:color-mix(in srgb,var(--dts-surface-strong) 52%,transparent)}
+.dts-page .dts-table{height:100%}
+.dts-page .dts-table th{padding:9px 8px;border-bottom:1px solid var(--dts-border);background:var(--dts-chip-bg);color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.dts-page .dts-table td{padding:9px 8px;border-top:1px solid var(--dts-border);color:var(--dts-text2)}
+.dts-page .dts-table tbody tr:hover td{background:var(--dts-chip-bg)}
+.dts-page .dts-pager{margin-top:12px}
+.dts-page .dts-pager-btn{border-radius:7px;min-height:28px;padding:4px 10px}
+.dts-page .dts-pager-label{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;letter-spacing:.03em}
+
+/* Global mix */
+.dts-page .dts-global-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:13px;padding:13px 14px;border:1px solid var(--dts-border);border-radius:10px;background:var(--dts-chip-bg)}
+.dts-page .dts-global-total{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dts-page .dts-global-kicker{color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9px;font-weight:600;line-height:1.4;letter-spacing:.09em;text-transform:uppercase}
+.dts-page .dts-global-total strong{color:var(--dts-text);font-size:30px;font-weight:680;line-height:1.08;letter-spacing:-.035em;white-space:nowrap}
+.dts-page .dts-global-sub{margin-top:2px;color:var(--dts-text3);font-size:10px;line-height:1.45}
+.dts-page .dts-global-rate{flex:0 0 auto;text-align:right}
+.dts-page .dts-global-rate strong{display:block;color:var(--dts-green-ink);font-size:17px;font-weight:660;line-height:1.25}
+.dts-page .dts-global-rate span{display:block;color:var(--dts-text3);font-size:9.5px;line-height:1.5}
+.dts-page .dts-mixbar{display:flex;gap:2px;height:7px;margin-top:11px;border-radius:2px;overflow:hidden;background:var(--dts-track)}
+.dts-page .dts-mixbar>span{display:block;height:100%;min-width:0}
+.dts-page .dts-legend{gap:10px;margin-top:13px}
+.dts-page .dts-legend li{gap:9px}
+.dts-page .dts-legend li>.dts-dot{width:7px;height:7px;margin-top:5px}
+.dts-page .dts-legend-name{color:var(--dts-text);font-size:11px;font-weight:550}
+.dts-page .dts-legend-row strong{color:var(--dts-text2);font-size:10.5px}
+.dts-page .dts-legend-sub{color:var(--dts-text3);font-size:10px}
+.dts-page .dts-global-foot{gap:6px;margin-top:12px;padding-top:11px;border-top:1px solid var(--dts-border)}
+.dts-page .dts-global-foot span{color:var(--dts-text3);font-size:9.5px}
+.dts-page .dts-global-foot strong{color:var(--dts-text);font-size:11.5px;font-weight:640}
+.dts-page .dts-rank-row{padding:6px 5px;border-radius:8px}
+.dts-page .dts-rank-row:hover{background:var(--dts-chip-bg)}
+.dts-page .dts-rank-no{width:20px;height:20px;border-radius:5px;background:var(--dts-chip-bg);border:1px solid var(--dts-border);color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:600}
+.dts-page .dts-rank-no.is-top{border-color:color-mix(in srgb,var(--dts-accent) 34%,transparent);background:color-mix(in srgb,var(--dts-accent) 12%,transparent);color:var(--dts-accent)}
+.dts-page .dts-fun-value strong{font-weight:680}
+
+/* Bottom band */
+.dts-page .dts-bottom-band.dts-bottom-rich{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px;align-items:stretch}
+.dts-page .dts-bottom-band.dts-bottom-rich>.dts-card{grid-column:auto!important;display:flex;flex-direction:column;min-width:0;height:100%}
+.dts-page .dts-bottom-rich .dts-bill-stat,.dts-page .dts-bottom-rich .dts-recall-stat,.dts-page .dts-bottom-rich .dts-config-cell{padding:9px 10px;border:1px solid var(--dts-border);border-radius:8px;background:var(--dts-chip-bg)}
+.dts-page .dts-bill-price{display:flex;align-items:center;gap:6px}
+.dts-page .dts-bill-bars{flex:1 1 auto;align-items:flex-end}
+.dts-page .dts-bottom-rich .dts-waste-row{gap:7px}
+.dts-page .dts-bottom-rich .dts-waste-track{border-radius:2px;background:var(--dts-track)}
+.dts-page .dts-bottom-rich .dts-waste-track>span{border-radius:2px}
+.dts-page .dts-recall-row code{border-radius:4px;background:var(--dts-chip-bg);color:var(--dts-text2)}
+.dts-page .dts-notes-list{flex:1 1 auto;justify-content:space-between}
+
+/* States, banners, footer */
+.dts-page .dts-legacy,.dts-page .dts-banner{gap:8px;padding:9px 12px;border:1px solid var(--dts-border);border-radius:9px;background:var(--dts-chip-bg);color:var(--dts-text2)}
+.dts-page .dts-legacy{margin-top:14px}
+.dts-page .dts-state{border:1px solid var(--dts-border);border-radius:15px;background:linear-gradient(158deg,var(--dts-surface-strong),var(--dts-surface));box-shadow:var(--dts-shadow),var(--dts-inset)}
+.dts-page .dts-footer{margin-top:auto;padding-top:18px;border-top:1px solid var(--dts-border);color:var(--dts-text3)}
+.dts-page .dts-footer strong{color:var(--dts-text3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9.5px;font-weight:500;letter-spacing:.04em}
+.dts-page .dts-footer-mark{color:var(--dts-accent-2)}
+
+/* Layout: wide 3 columns, right rail grows to match center; 4 cards incl. FunCard */
+.dts-page .dts-workspace{grid-template-columns:300px minmax(0,1fr) 336px;gap:14px;margin-top:14px;align-items:stretch}
+.dts-page .dts-col{gap:14px;min-width:0}
+.dts-page .dts-left{display:flex;flex-direction:column}
+.dts-page .dts-left .dts-sessions{flex:1 1 auto;min-height:0}
+.dts-page .dts-right{display:flex;flex-direction:column}
+.dts-page .dts-right .dts-fun{flex:1 1 auto;display:flex;flex-direction:column}
+.dts-page .dts-right .dts-fun .dts-fun-list{flex:1 1 auto;justify-content:space-evenly;gap:12px;margin-top:10px}
+.dts-page .dts-center>.dts-table-card{min-height:0}
+
+/* v2.3 — real-usage calibration, session timeline, budget tuning */
+.dts-detail-auto{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid rgba(123,92,255,.35);border-radius:999px;background:rgba(123,92,255,.1);color:#a995ff;font-weight:600}
+.dts-usage{padding-bottom:14px}
+.dts-usage-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:12px}
+.dts-usage-cal{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dts-usage-kicker{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:8.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dts-text3)}
+.dts-usage-cal strong{font-size:27px;line-height:1;font-weight:700;letter-spacing:-.03em;color:var(--dts-green-ink,#34d399);font-variant-numeric:tabular-nums}
+.dts-usage-cal strong.is-empty{color:var(--dts-text3)}
+.dts-usage-scope{flex:0 0 auto;padding:3px 7px;border:1px solid var(--dts-border);border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:8px;letter-spacing:.07em;color:var(--dts-text3);white-space:nowrap}
+.dts-usage-note{margin-top:8px;color:var(--dts-text2);font-size:10.5px;line-height:1.65}
+.dts-usage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:11px}
+.dts-usage-cell{display:flex;flex-direction:column;gap:4px;padding:8px 9px;border:1px solid var(--dts-border);border-radius:8px;background:rgba(148,163,184,.035);min-width:0}
+.dts-usage-cell-label{display:flex;align-items:center;gap:5px;font-size:9.5px;color:var(--dts-text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dts-usage-cell strong{font-size:13px;font-weight:650;color:var(--dts-text);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dts-usage-cell strong small{font-size:8.5px;font-weight:500;color:var(--dts-text3)}
+.dts-usage-foot{margin-top:9px;color:var(--dts-text3);font-size:9.5px;line-height:1.6}
+.dts-timeline{margin-top:14px;padding-bottom:13px}
+.dts-tl-summary{flex:0 0 auto;padding:3px 8px;border:1px solid var(--dts-border);border-radius:999px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9px;color:var(--dts-text3);white-space:nowrap}
+.dts-tl-scroll{overflow-x:auto;margin:12px -3px 0;padding:0 3px 4px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.28) transparent}
+.dts-tl-track{display:flex;align-items:stretch;gap:0;min-width:100%;padding-top:2px}
+.dts-tl-item{position:relative;flex:1 0 104px;min-width:104px;max-width:200px;padding:12px 12px 9px;border-left:1px solid var(--dts-border);display:flex;flex-direction:column;gap:6px}
+.dts-tl-item:first-child{border-left:0;padding-left:4px}
+.dts-tl-rail{display:flex;align-items:center;gap:6px}
+.dts-tl-dot{width:7px;height:7px;border-radius:50%;background:var(--dts-accent);box-shadow:0 0 0 3px rgba(91,124,255,.14);flex:0 0 auto}
+.dts-tl-time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:8.5px;color:var(--dts-text3);letter-spacing:.02em;white-space:nowrap}
+.dts-tl-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dts-tl-copy strong{font-size:11px;color:var(--dts-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
+.dts-tl-copy span{font-size:9.5px;color:var(--dts-text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dts-tl-item.is-request .dts-tl-dot{background:var(--dts-green)}
+.dts-tl-item.is-auto .dts-tl-dot{background:#9b8cff}
+.dts-tl-item.is-budget .dts-tl-dot{background:var(--dts-amber)}
+.dts-tl-item.is-budget .dts-tl-copy strong{color:var(--dts-amber)}
+.dts-tl-item.is-peak .dts-tl-copy strong{color:var(--dts-green-ink,#34d399)}
+.dts-tl-item.is-peak{background:linear-gradient(180deg,rgba(52,211,153,.06),transparent)}
+.dts-tl-peak-tag{align-self:flex-start;font-style:normal;font-size:8px;line-height:1;padding:3px 6px;border-radius:999px;border:1px solid rgba(52,211,153,.35);color:var(--dts-green-ink,#34d399);white-space:nowrap}
+.dts-tuning{margin-top:12px;padding:11px 11px 10px;border:1px solid var(--dts-border);border-radius:9px;background:rgba(148,163,184,.035)}
+.dts-tuning-head{display:flex;flex-direction:column;gap:3px}
+.dts-tuning-head strong{font-size:11.5px;font-weight:650;color:var(--dts-text)}
+.dts-tuning-head span{font-size:9.5px;line-height:1.55;color:var(--dts-text3)}
+.dts-tuning-row{display:grid;grid-template-columns:minmax(92px,1fr) minmax(90px,1fr) auto;gap:7px;align-items:end;margin-top:9px}
+.dts-tuning-row label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:9px;color:var(--dts-text3)}
+.dts-tuning-row .dts-input,.dts-tuning-row .dts-select{height:31px;min-height:31px;padding:0 7px;font-size:11px}
+.dts-tuning-row .dts-btn{height:31px;min-height:31px;padding:0 9px;font-size:10.5px}
+.dts-config-auto{margin-top:8px;font-size:10px;line-height:1.6;color:var(--dts-text2)}
+
+@container (max-width:1560px){
+  .dts-page{padding:22px 22px 18px}
+  .dts-page .dts-workspace{grid-template-columns:290px minmax(0,1fr);grid-template-areas:"left center" "right right"}
+  .dts-page .dts-right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .dts-page .dts-right>*:last-child{grid-column:1/-1}
+  .dts-page .dts-right .dts-fun{min-height:0}
+  .dts-page .dts-right .dts-fun .dts-fun-list{justify-content:center}
+  .dts-page .dts-bottom-band.dts-bottom-rich{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dts-page .dts-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:1150px){
+  .dts-page .dts-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"left" "center" "right"}
+  .dts-page .dts-right{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dts-page .dts-bottom-band.dts-bottom-rich{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dts-page .dts-bottom-band.dts-bottom-rich>.dts-card,.dts-page .dts-bottom-band.dts-bottom-rich>*:last-child{grid-column:auto!important}
+  .dts-page .dts-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:900px){
+  .dts-page .dts-hero{flex-direction:column;align-items:stretch}
+  .dts-page .dts-hero-ring{flex:0 0 auto;min-width:0;width:100%}
+  .dts-page .dts-gauge{padding:13px 0 0;border-left:0;border-top:1px solid var(--dts-border)}
+  .dts-page .dts-center-pair{grid-template-columns:minmax(0,1fr)}
+  .dts-page .dts-right{grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:720px){
+  .dts-page{padding:16px 13px 16px}
+  .dts-page .dts-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .dts-page .dts-bottom-band.dts-bottom-rich{grid-template-columns:minmax(0,1fr)}
+  .dts-page .dts-hero{padding:18px 15px 15px}
+  .dts-page .dts-hero-number>strong{font-size:32px}
+  .dts-page .dts-hero-ring{flex-basis:auto}
+  .dts-page .dts-global-total strong{font-size:25px}
+}
+@container (max-width:480px){
+  .dts-page{padding:14px 11px 15px}
+  .dts-page .dts-header h1{font-size:23px}
+  .dts-page .dts-kpi{padding:12px 11px 11px}
+  .dts-page .dts-kpi-value{font-size:20px}
+  .dts-page .dts-hero-stat{padding:1px 9px}
+  .dts-page .dts-hero-stat>strong{font-size:12px}
+  .dts-page .dts-btn{min-height:31px;padding:5px 9px;font-size:11px}
+  .dts-page .dts-tuning-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dts-page .dts-tuning-row .dts-btn{grid-column:1/-1}
+}
+
 @media (prefers-reduced-motion:reduce){
   .dts-page *,.dts-page *::before,.dts-page *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .dts-spinner{border-top-color:var(--dts-accent)}
 }
 `;
 
+
+    function RealUsageCard({ sessionUsage, overallUsage, lang, t }) {
+      const pick = (value) => (value && typeof value === 'object' && asNumber(value.requests) > 0 ? value : null);
+      const perSession = pick(sessionUsage);
+      const u = perSession || pick(overallUsage);
+      const requests = u ? asNumber(u.requests) : 0;
+      const calibration = u ? asNumber(u.calibration) : 0;
+      const ratio = calibration > 0 ? `${calibration.toFixed(2)}×` : '—';
+      const dirKey = calibration > 1.1 ? 'usage.dirHigh' : (calibration < 0.9 ? 'usage.dirLow' : 'usage.dirEven');
+      const cells = [
+        { key: 'input', icon: 'inbox', color: COLORS.tools, label: t('usage.input'), value: fmt(u ? u.inputTokens : 0, lang), unit: 'Tokens' },
+        { key: 'output', icon: 'spark', color: COLORS.dedupe, label: t('usage.output'), value: fmt(u ? u.outputTokens : 0, lang), unit: 'Tokens' },
+        { key: 'cache', icon: 'layers', color: COLORS.results, label: t('usage.cache'), value: u ? fmtPct(asNumber(u.cacheHitPercent)) : '—', unit: '' },
+        { key: 'samples', icon: 'pulse', color: COLORS.amber, label: t('usage.samples'), value: fmt(requests, lang), unit: t('unit.times') },
+      ];
+      return h('section', { className: 'dts-card dts-usage' },
+        h(PanelHead, { icon: 'pulse', color: COLORS.amber, title: t('usage.title'), sub: t('usage.sub') }),
+        h('div', { className: 'dts-usage-hero' },
+          h('div', { className: 'dts-usage-cal' },
+            h('span', { className: 'dts-usage-kicker' }, t('usage.calibration')),
+            h('strong', { className: calibration > 0 ? '' : 'is-empty' }, ratio)),
+          h('span', { className: 'dts-usage-scope' }, t(perSession ? 'usage.session' : 'usage.all'))),
+        h('p', { className: 'dts-usage-note' },
+          u && calibration > 0
+            ? t('usage.calibrationNote', { ratio, dir: t(dirKey) })
+            : t('usage.emptyNote')),
+        h('div', { className: 'dts-usage-grid' },
+          cells.map((cell) => h('div', { key: cell.key, className: 'dts-usage-cell' },
+            h('span', { className: 'dts-usage-cell-label', style: { color: cell.color } }, h(Icon, { name: cell.icon, size: 13 }), cell.label),
+            h('strong', null, cell.value, cell.unit ? h('small', null, ` ${cell.unit}`) : null)))),
+        h('p', { className: 'dts-usage-foot' },
+          t('usage.foot', { sent: fmt(u ? u.comparedSentTokens : 0, lang), actual: fmt(u ? u.inputTokens : 0, lang) })));
+    }
+
+    function fmtTimelineClock(ts, lang) {
+      const date = new Date(asNumber(ts));
+      if (!Number.isFinite(date.getTime())) return '';
+      return date.toLocaleTimeString(localeOf(lang), { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function TimelineCard({ session, lang, t }) {
+      const history = Array.isArray(session && session.history)
+        ? session.history.filter((item) => item && typeof item === 'object')
+        : [];
+      const events = Array.isArray(session && session.events)
+        ? session.events.filter((item) => item && typeof item === 'object')
+        : [];
+      const requestNodes = history.map((item, index) => ({
+        kind: 'request', at: asNumber(item.at), key: `req-${index}-${asNumber(item.at)}`,
+        savedPercent: asNumber(item.savedPercent), savedChars: asNumber(item.savedChars), usage: item.usage || null,
+      })).filter((node) => node.at > 0);
+      const eventNodes = events.map((item, index) => ({
+        kind: ['auto', 'budget', 'preset', 'pause', 'rules', 'tools', 'recall', 'search'].includes(item.type) ? item.type : 'tools',
+        at: asNumber(item.at), key: `evt-${index}-${asNumber(item.at)}`, detail: typeof item.detail === 'string' ? item.detail : '',
+      })).filter((node) => node.at > 0);
+      const best = requestNodes.reduce((max, node) => Math.max(max, node.savedPercent), 0);
+      const nodes = [...requestNodes, ...eventNodes].sort((a, b) => a.at - b.at).slice(-16);
+      const describe = (node) => {
+        if (node.kind === 'request') {
+          const hasUsage = node.usage && asNumber(node.usage.inputTokens) > 0;
+          return {
+            title: t('timeline.saved', { pct: fmtPct(node.savedPercent) }),
+            sub: hasUsage
+              ? t('timeline.real', { tokens: fmt(node.usage.inputTokens, lang) })
+              : t('timeline.est', { chars: fmt(node.savedChars, lang) }),
+            peak: requestNodes.length > 1 && best > 0 && node.savedPercent >= best - 0.001,
+          };
+        }
+        const parts = node.detail.split(' · ');
+        if (node.kind === 'auto') {
+          const preset = ['auto', 'light', 'standard', 'aggressive'].includes(parts[0]) ? t(`controls.${parts[0]}`) : parts[0];
+          const reason = parts[1] && ['small', 'medium', 'large', 'precise'].includes(parts[1]) ? t(`auto.reason.${parts[1]}`) : parts[1] || '';
+          return {
+            title: t('timeline.event.auto', { preset: preset || '—' }),
+            sub: [reason, parts[2] ? fmt(asNumber(parts[2]), lang) + ' chars' : ''].filter(Boolean).join(' · '),
+            peak: false,
+          };
+        }
+        if (node.kind === 'preset') {
+          return { title: t('timeline.event.preset'), sub: ['auto', 'light', 'standard', 'aggressive'].includes(node.detail) ? t(`controls.${node.detail}`) : node.detail, peak: false };
+        }
+        return { title: t(`timeline.event.${node.kind}`), sub: node.detail, peak: false };
+      };
+      return h('section', { className: 'dts-card dts-timeline' },
+        h(PanelHead, {
+          icon: 'pulse', color: COLORS.blue, title: t('timeline.title'), sub: t('timeline.sub'),
+          action: nodes.length ? h('span', { className: 'dts-tl-summary' }, t('timeline.nodes', { count: fmt(nodes.length, lang) })) : null,
+        }),
+        nodes.length
+          ? h('div', { className: 'dts-tl-scroll' },
+            h('div', { className: 'dts-tl-track' }, nodes.map((node) => {
+              const copy = describe(node);
+              return h('div', {
+                key: node.key, className: `dts-tl-item is-${node.kind}${copy.peak ? ' is-peak' : ''}`,
+                title: `${fmtDateTime(node.at, lang)} · ${copy.title}${copy.sub ? ` · ${copy.sub}` : ''}`,
+              },
+              h('div', { className: 'dts-tl-rail' },
+                h('span', { className: 'dts-tl-dot', 'aria-hidden': 'true' }),
+                h('span', { className: 'dts-tl-time' }, fmtTimelineClock(node.at, lang))),
+              h('div', { className: 'dts-tl-copy' },
+                h('strong', null, copy.title),
+                h('span', null, copy.sub)),
+              copy.peak ? h('em', { className: 'dts-tl-peak-tag' }, t('timeline.peak')) : null);
+            })))
+          : h('p', { className: 'dts-panel-empty' }, t('timeline.empty')));
+    }
 
     function Workbench({
       data, lang, t, loading, selectedId, onSelect, search, onSearch,
@@ -2368,7 +2933,7 @@ window.__ModuleLoader__.load({
       ];
       return h(React.Fragment, null,
         h('div', { className: 'dts-kpi-grid', 'aria-busy': loading ? 'true' : 'false' },
-          kpis.map(({ key, ...kpi }) => h(KpiCard, { key, ...kpi }))),
+          kpis.map(({ key, ...kpi }, index) => h(KpiCard, { key, index: index + 1, ...kpi }))),
         h(ControlBar, {
           config: data.config, t, session: selected, busy: controlBusy, message: controlMessage,
           error: controlError, onControl, onRefresh: null,
@@ -2383,18 +2948,20 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dts-center-pair' },
               h(LatestSection, { session: selected, lang, t }),
               h(TrendSection, { session: selected, lang, t })),
+            h(TimelineCard, { session: selected, lang, t }),
             h(RequestsTable, { session: selected, lang, t, totalRequests: overall.requests })),
           h('aside', { className: 'dts-col dts-right', 'aria-label': t('appTitle') },
             h(GlobalMixCard, { overall, sessionCount: sessions.length, lang, t }),
             h(KeyMetricsCard, { overall, sessionCount: sessions.length, lang, t }),
-            h(RankingCard, { sessions, onSelect, lang, t }))),
+            h(RankingCard, { sessions, onSelect, lang, t }),
+            h(FunCard, { overall, lang, t }),
+            h(RealUsageCard, { sessionUsage: selected && selected.usage, overallUsage: data.usage, lang, t }))),
         h('div', { className: 'dts-bottom-band dts-bottom-rich' },
           h(BillCard, { daily: data.daily, overall, lang, t }),
           h(WasteCard, { topWaste: data.topWaste, lang, t }),
           h(RecallCard, { overall, topRecalled: data.topRecalled, lang, t }),
-          h(FunCard, { overall, lang, t }),
           h(RulesCard, { config: data.config, t, busy: controlBusy, onControl }),
-          h(ConfigCard, { config: data.config, session: selected, lang, t }),
+          h(ConfigCard, { config: data.config, session: selected, lang, t, busy: controlBusy, onControl }),
           h(NotesCard, { t })));
     }
 
@@ -2504,7 +3071,7 @@ window.__ModuleLoader__.load({
         ? data.sessions.filter((session) => session && typeof session === 'object')
         : [];
       const generatedAt = data ? data.generatedAt : undefined;
-      const version = data && data.version ? String(data.version) : '2.1.1';
+      const version = data && data.version ? String(data.version) : '2.3.0';
       const controlRequest = useCallback((body) => body && onControl(body.action, body), [onControl]);
       const footer = h('footer', { className: 'dts-footer' },
         h('span', { className: 'dts-footer-mark', 'aria-hidden': 'true' }, h(Icon, { name: 'shield', size: 14 })),
@@ -2587,7 +3154,7 @@ window.__ModuleLoader__.load({
       });
       return {
         name: 'dsh-token-saver-client',
-        version: '2.1.1',
+        version: '2.3.0',
         components: { SavingsPage },
       };
     }
@@ -2603,7 +3170,7 @@ window.__ModuleLoader__.load({
         shortId, cleanTitle, modelLabel, latestOf, peakPercentOf, dedupOf, dedupeCountText, splitResultSavings, configFlags,
         normalizeTotals, normalizeRequest, normalizeSession, normalizePayload,
         buildExportFilename, canExportJson, exportJsonFile, formatError, errorFromException,
-        SavingsPage, Dashboard, Workbench, RulesCard, ControlBar, apply,
+        SavingsPage, Dashboard, Workbench, RulesCard, ControlBar, ConfigCard, RealUsageCard, TimelineCard, fmtTimelineClock, apply,
       },
     };
   },

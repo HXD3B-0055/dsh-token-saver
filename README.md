@@ -24,7 +24,9 @@ Every request repeats tool definitions and old tool output. Much of that is usef
 - **Three-tier, reversible result compaction.** Old, recent and current-turn results have separate size budgets. Oversized results keep their beginning and end plus a `ref`; `recall` pages through the original text.
 - **Exact duplicate folding.** Identical old tool results become a short “same as before” tombstone with its own `ref`. Normalized formatting and equivalent pretty-printed/compact JSON count as the same content.
 - **Manual, transparent control.** `token_saver` offers `status`, `list`, `load`, `unload` and `recall`. Loaded groups persist per session.
-- **A real local dashboard.** A full-width sidebar panel with six KPI cards, session search, request history, charts, global totals, export to JSON and light/dark themes. Chinese and English are included.
+- **Auto preset with a hard safety budget.** The default `auto` mode chooses `light`, `standard` or `aggressive` for each session from context size and task precision. It never shrinks more than `maxShrinkPercent` (default 65%) of a request and keeps the newest `reserveRecentTurns` human turn(s) (default 1) byte-identical. Both limits are editable in the dashboard’s configuration card.
+- **Real usage calibration and a session timeline.** When the provider returns `usage`, the plugin observes it read-only and compares actual input, output and cache-hit figures with the 4-chars≈1-token estimate. A horizontal timeline merges requests, auto-preset choices, budget stops, recalls and setting changes.
+- **A real local dashboard.** A full-width sidebar panel with six KPI cards, session search, request history, charts, global totals, export to JSON and light/dark themes. Chinese and English are included. The v2.3 visual refresh uses an ink-navy grid theme / porcelain light theme, linear gauges instead of ring charts, a session timeline and a balanced grid that fills the viewport at 1520 px and 2560 px widths without dead space.
 - **Local-first by construction.** Zero runtime dependencies, no telemetry, no uploads, no external assets. DSH's Web server protects the stats endpoint with its normal authentication.
 - **Cross-platform and tested.** Pure ES modules for Windows, macOS and Linux.
 
@@ -185,20 +187,20 @@ The dashboard is available from DSH's local Web interface when the `webServer` s
 
 The tool schema is strict: `action` is required; `additionalProperties` is `false`; `limit` accepts 1–3500; `hits` accepts 1–12. Status/list/recall prose is Chinese; `status` uses stable English JSON keys and the dashboard is fully bilingual.
 
-### v2.1 presets, pause, rules and dashboard controls
+### Presets, pause, rules and dashboard controls
 
-- **Presets** — `light`, `standard` and `aggressive`. Switching a preset rewrites the threshold/head/tail/args/minify keys; `light` turns duplicate folding off, while `aggressive` tightens every tier. The current preset is shown and switchable in the dashboard top bar.
+- **Presets** — `auto` (default), `light`, `standard` and `aggressive`. Switching a preset rewrites the threshold/head/tail/minify keys; `light` turns duplicate folding off, while `aggressive` tightens every tier. `auto` picks a tier for each session from context size and task precision, then honors the `maxShrinkPercent` and `reserveRecentTurns` guardrails. The current preset is shown and switchable in the dashboard top bar.
 
-| Preset | old | recent | current | argsMinChars | jsonMinifyThreshold | dedupeResults |
-| --- | --- | --- | --- | ---: | ---: | --- |
-| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 3000 | 4000 | `false` |
-| `standard` (default) | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1000 | 1500 | `true` |
-| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 600 | 800 | `true` |
+| Preset | old (threshold/head/tail) | recent | current | jsonMinifyThreshold | dedupeResults |
+| --- | --- | --- | --- | ---: | --- |
+| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 4000 | `false` |
+| `standard` | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1500 | `true` |
+| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 800 | `true` |
 
 - **Per-session pause** — the pause button (or `POST /token-saver/control` with `{ "action": "pause", "sessionId": "...", "paused": true }`) stops new compaction and releases this session's tool-group restriction; other sessions are unaffected. Resume restores both.
 - **Rules** — `config.rules` is an array of `{ mode: "never" | "always", target: "tool" | "text" | "regex", value: "..." }`. A `never` hit leaves the tool result untouched even if a preset would compact it; `always` compacts matching content regardless of the size thresholds. `never` wins when both match; invalid regexes are ignored; up to 50 rules of 200 characters each. Errors and `token_saver` results remain protected.
-- **Dashboard** — top bar controls preset and pause; paginated request table shows every saved request; bottom cards add a 7-day daily ledger, illustrative price converter, top-waste sources, ref recall/search counters and a rules editor. All new strings are bilingual.
-- **Control endpoint** — authenticated same-origin `POST /token-saver/control` accepts `{ "action": "preset", "preset": "aggressive" }`, `{ "action": "pause", "sessionId": "...", "paused": true }`, `{ "action": "rules", "rules": [...] }` and `{ "action": "toggle", "key": "compactResults", "value": false }`. It returns the refreshed stats payload and writes prefs to the same local stats file (no separate network port).
+- **Dashboard** — top bar controls preset and pause; paginated request table shows every saved request; bottom cards add a 7-day daily ledger, illustrative price converter, top-waste sources, ref recall/search counters, real-usage calibration, a session timeline, tunable budget guardrails and a rules editor. All new strings are bilingual.
+- **Control endpoint** — authenticated same-origin `POST /token-saver/control` accepts `{ "action": "preset", "preset": "auto" }`, `{ "action": "pause", "sessionId": "...", "paused": true }`, `{ "action": "rules", "rules": [...] }`, `{ "action": "tuning", "maxShrinkPercent": 65, "reserveRecentTurns": 1 }` and `{ "action": "toggle", "key": "compactResults", "value": false }`. It returns the refreshed stats payload and writes prefs to the same local stats file (no separate network port).
 
 ## Configuration
 
@@ -207,7 +209,9 @@ Options live in the plugin's `config` object in DSH. Defaults are declared by th
 | Key | Default | Effect |
 | --- | ---: | --- |
 | `enabled` | `true` | Master switch for new compaction, tool restrictions and request recording. `false` stops optimisation going forward and releases tool restrictions. |
-| `preset` | `"standard"` | Saving preset: `light`, `standard` or `aggressive`. Individual threshold keys from config override the preset values. |
+| `preset` | `"auto"` | Saving preset: `auto`, `light`, `standard` or `aggressive`. Auto picks a tier per session from context size and task precision. Individual threshold keys from config override the preset values. |
+| `maxShrinkPercent` | `65` | Hard shrink cap per request, clamped to 10–95%. The newest `reserveRecentTurns` human turn(s) are kept intact first, then older edits are applied only while the budget allows. |
+| `reserveRecentTurns` | `1` | Number of newest real human turns kept byte-identical, clamped to 0–5. |
 | `rules` | `[]` | Up to 50 never/always rules matching a tool name, plain text or regex. `never` takes priority over `always`; see the rules section above. |
 | `neverHideTools` | `[]` | Up to 30 tool names or `*` wildcards (for example `qq_*` or `mcp__github__*`), case-insensitive. Matching tools ignore on-demand hiding and stay available to the model. Edit them in the dashboard’s Custom rules card or in config. QQ/snowluma tools are protected out of the box and need no entry. |
 | `hideToolGroups` | `true` | Use agent-scoped restrictions for recognised optional groups. `false` leaves all tools visible; `load`/`unload` report that hiding is off. |

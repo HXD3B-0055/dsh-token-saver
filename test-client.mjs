@@ -93,7 +93,7 @@ test('module loader contract: id, lazy react require, inject, version and two re
   assert.deepEqual(registered[1].options, { name: 'main', key: 'token-saver' });
   assert.equal(registered[1].component, mod.__testing.SavingsPage);
   assert.equal(result.name, 'dsh-token-saver-client');
-  assert.equal(result.version, '2.1.1');
+  assert.equal(result.version, '2.3.0');
   assert.equal(result.components.SavingsPage, mod.__testing.SavingsPage);
   const second = exerciseApply(mod);
   assert.equal(second.registered.length, 2, 'apply must be repeatable without leaking registrations');
@@ -334,7 +334,7 @@ test('frozen schemaVersion 2 payload accepts totals/lastRequest/loadedGroups and
   const h = loadClient({}).mod.__testing;
   const at = 1760000000000;
   const payload = h.normalizePayload({
-    schemaVersion: 2, generatedAt: at, version: '2.1.1',
+    schemaVersion: 2, generatedAt: at, version: '2.3.0',
     totals: { requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 },
     config: { enabled: true, hideToolGroups: true, compactResults: true, dedupeResults: true, groupMcpServers: true, jsonMinifyThreshold: 1500 },
     sessions: [{ id: 's1', requests: 2, baseChars: 1000, sentChars: 600, savedChars: 400, savedPercent: 40, toolsCharsSaved: 100, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80, loadedGroups: ['mcp:github(3)', 'vision(4)'], lastRequest: { at, baseChars: 1000, sentChars: 600, toolsBeforeChars: 250, toolsAfterChars: 150, messageCharsBefore: 750, messageCharsAfter: 450, resultsCharsSaved: 300, compactedResults: 3, dedupedResults: 4, dedupCharsSaved: 80 }, history: [] }],
@@ -384,7 +384,7 @@ test('export filename and client-only Blob download work; unsupported environmen
     revokeObjectURL(href) { events.push(`revoke:${href}`); },
   };
   const h = loadClient({ document, URL: URLStub, Blob: BlobStub }).mod.__testing;
-  const data = { ok: true, version: '2.1.1', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
+  const data = { ok: true, version: '2.3.0', overall: { dedupedResults: 3, dedupCharsSaved: 160 } };
   assert.equal(h.canExportJson(), true);
   assert.equal(h.exportJsonFile(data), true);
   const blob = events.find((item) => Array.isArray(item))[1];
@@ -444,4 +444,93 @@ test('dashboard passes control handlers to workbench and rules card renders neve
   assert.match(serialized, /mcp__github__\*/);
   assert.equal(h.translate('en', 'pin.title'), 'Tools that are never hidden');
   assert.equal(h.translate('zh', 'pin.title'), '永不折叠的工具');
+});
+
+function walkTree(node, fn) {
+  if (!node || typeof node !== 'object') return;
+  fn(node);
+  for (const child of node.children || []) walkTree(child, fn);
+}
+
+test('v2.3 automatic preset bar and budget tuning form call the control endpoint with the right payload', () => {
+  const harness = makeReact();
+  const h = loadClient({ react: harness.React }).mod.__testing;
+  const t = (key, vars) => h.translate('zh', key, vars);
+  const config = {
+    preset: 'auto', maxShrinkPercent: 65, reserveRecentTurns: 1,
+    oldThreshold: 1800, recentThreshold: 3000, currentThreshold: 6000, jsonMinifyThreshold: 1500,
+    hideToolGroups: true, dedupeResults: true, neverHideTools: [],
+  };
+  const session = { id: 's1', paused: false, auto: { preset: 'standard', reason: 'medium' }, visibleTools: 118, hiddenTools: 12 };
+  const calls = [];
+  const bar = harness.render(h.ControlBar, {
+    config, session, t, busy: false, message: '', error: '',
+    onControl: (body) => calls.push(body),
+  });
+  const barText = JSON.stringify(bar);
+  assert.match(barText, /dts-seg-btn is-active/);
+  assert.match(barText, /当前自动选档/);
+  assert.match(barText, /自动选档/);
+  walkTree(bar, (node) => {
+    if (calls.length) return;
+    if (node.type === 'button' && JSON.stringify(node.children).includes(t('controls.light'))) node.props.onClick();
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].action, 'preset');
+  assert.equal(calls[0].preset, 'light');
+
+  const controlCalls = [];
+  const cfgTree = harness.render(h.ConfigCard, {
+    config, session, lang: 'zh', t, busy: false,
+    onControl: (body) => controlCalls.push(body),
+  });
+  walkTree(cfgTree, (node) => {
+    if (controlCalls.length) return;
+    if (node.type === 'button' && JSON.stringify(node.children).includes(t('tuning.save'))) node.props.onClick();
+  });
+  assert.equal(controlCalls.length, 1);
+  assert.equal(controlCalls[0].action, 'tuning');
+  assert.equal(controlCalls[0].maxShrinkPercent, 65);
+  assert.equal(controlCalls[0].reserveRecentTurns, 1);
+});
+
+test('v2.3 real usage card and timeline render measured usage, peak markers and bilingual empty states', () => {
+  const harness = makeReact();
+  const h = loadClient({ react: harness.React }).mod.__testing;
+  const zh = (key, vars) => h.translate('zh', key, vars);
+  const en = (key, vars) => h.translate('en', key, vars);
+  const usage = {
+    requests: 2, inputTokens: 1250, outputTokens: 310, totalTokens: 1560,
+    cacheReadTokens: 400, cacheHitPercent: 24.2, comparedSentTokens: 1000, calibration: 1.25,
+  };
+  const card = harness.render(h.RealUsageCard, { sessionUsage: usage, overallUsage: null, lang: 'zh', t: zh });
+  const cardText = JSON.stringify(card);
+  assert.match(cardText, /1\.25×/);
+  assert.match(cardText, /1,250/);
+  assert.match(cardText, /24\.2%/);
+  assert.match(cardText, /真实用量校准/);
+  const empty = JSON.stringify(harness.render(h.RealUsageCard, { sessionUsage: null, overallUsage: null, lang: 'en', t: en }));
+  assert.match(empty, /No model usage returned/);
+  assert.match(empty, /—/);
+
+  const timeline = harness.render(h.TimelineCard, {
+    lang: 'zh', t: zh,
+    session: {
+      history: [
+        { at: 1700000000000, savedTokens: 1200, savedPercent: 42.5, usedEstimate: true, usage: { inputTokens: 1250 } },
+        { at: 1700000060000, savedTokens: 300, savedPercent: 10 },
+      ],
+      events: [
+        { at: 1700000030000, type: 'auto', preset: 'standard', reason: 'medium' },
+        { at: 1700000040000, type: 'budget', limitPercent: 65, skipped: 3 },
+      ],
+    },
+  });
+  const timelineText = JSON.stringify(timeline);
+  assert.match(timelineText, /本会话最狠/);
+  assert.match(timelineText, /自动选档/);
+  assert.match(timelineText, /预算封顶/);
+  assert.match(timelineText, /真实输入/);
+  const emptyTimeline = JSON.stringify(harness.render(h.TimelineCard, { session: null, lang: 'en', t: en }));
+  assert.match(emptyTimeline, /No timeline entries yet/i);
 });

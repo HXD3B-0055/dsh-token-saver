@@ -24,7 +24,9 @@
 - **工具结果三档阈值、可回查压缩。** 旧轮、上一轮、当前轮各有一套长度预算。超长结果保留头尾并附 `ref`，`recall` 可以分页取原文或搜索。
 - **完全相同的旧结果折叠。** 严格够旧的重复工具结果变成一条“同前文”墓碑，也带 `ref`。整理掉终端控制符、行尾空白等差异后文本一致，或者格式化 JSON 与紧凑 JSON 等价，都算重复。
 - **手动、透明。** `token_saver` 提供 `status`、`list`、`load`、`unload`、`recall`；加载了哪些组按会话保存。
-- **一份真正的本机看板。** 侧栏全宽面板：六张 KPI 卡、会话搜索、最近请求、走势、全局构成与排行、改动换算、当前配置和说明；支持 JSON 导出、明暗主题和 4 秒自动刷新。
+- **自动档位 + 硬预算兜底。** 默认 `auto` 模式按上下文大小与任务精度为每个会话自动选择 `light` / `standard` / `aggressive`；单次请求最多只缩减 `maxShrinkPercent`（默认 65%），最近 `reserveRecentTurns` 个真实用户轮（默认 1）保持逐字节原样。两个门槛都能在看板配置卡里直接调。
+- **真实用量校准 + 会话时间线。** 当模型返回 `usage` 时，插件只读观测并把实际输入、输出、缓存命中与“4 字符 ≈ 1 Token”估算做对比；横向时间线把请求、自动选档、预算拦截、召回与设置串成一条线，一眼看出哪一步省得最狠。
+- **一份真正的本机看板。** 侧栏全宽面板：六张 KPI 卡、会话搜索、最近请求、走势、全局构成与排行、改动换算、当前配置和说明；支持 JSON 导出、明暗主题和 4 秒自动刷新。v2.3 视觉改版采用深墨蓝网格 / 瓷白浅色双主题，用线性计量条替代圆环图，新增会话时间线与真实用量校准卡；底部网格在 1520 px 和 2560 px 宽度下都会铺满，不再留大块空白。
 - **本地优先写进结构里。** 零运行时依赖，无遥测、无上传、无外部资源；统计接口由 DSH Web 服务自带鉴权保护。
 - **跨平台、有测试。** 纯 ES 模块，面向 Windows、macOS、Linux。
 
@@ -185,20 +187,20 @@ dsh plugin --profile <profile> add <spec>
 
 工具 schema 是严格的：`action` 必填，`additionalProperties: false`，`limit` 接受 1–3500，`hits` 接受 1–12。`status` 的 JSON 键、列表和 recall 的提示文案是中文；看板完整支持中英切换。
 
-### v2.1 预设、暂停、规则与看板控制
+### 预设、暂停、规则与看板控制
 
-- **三档预设**：`light`（轻度）/ `standard`（标准，默认）/ `aggressive`（很强）。切换预设会一次性改写阈值、头尾预算、参数阈值和 JSON 压紧阈值；轻度关闭重复折叠，很强全面收紧。看板顶栏可直接切换当前档位。
+- **四档预设**：`auto`（自动，默认）/ `light`（轻度）/ `standard`（标准）/ `aggressive`（很强）。切换预设会一次性改写阈值、头尾预算和 JSON 压紧阈值；轻度关闭重复折叠，很强全面收紧。自动档按上下文大小与任务精度为每个会话选档，并受 `maxShrinkPercent` 与 `reserveRecentTurns` 保护。看板顶栏可直接切换当前档位。
 
-| 预设 | 旧轮 | 上一轮 | 当前轮 | argsMinChars | jsonMinifyThreshold | dedupeResults |
-| --- | --- | --- | --- | ---: | ---: | --- |
-| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 3000 | 4000 | `false` |
-| `standard`（默认） | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1000 | 1500 | `true` |
-| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 600 | 800 | `true` |
+| 预设 | 旧轮（阈值/头/尾） | 上一轮 | 当前轮 | jsonMinifyThreshold | dedupeResults |
+| --- | --- | --- | --- | ---: | --- |
+| `light` | 5000 / 1200 / 400 | 8000 / 1800 / 600 | 16000 / 4000 / 1200 | 4000 | `false` |
+| `standard` | 1800 / 480 / 170 | 3000 / 800 / 280 | 6000 / 2000 / 700 | 1500 | `true` |
+| `aggressive` | 900 / 240 / 90 | 1500 / 420 / 150 | 3000 / 1000 / 350 | 800 | `true` |
 
 - **按会话暂停**：看板上的暂停按钮（或 `POST /token-saver/control`，`{ "action": "pause", "sessionId": "...", "paused": true }`）会停止本会话后续压缩并释放本会话的工具组隐藏；不影响其他会话。恢复后两者都会回来。
 - **自定义规则**：`config.rules` 是 `{ mode: "never" | "always", target: "tool" | "text" | "regex", value: "..." }` 数组。命中 `never` 的工具结果保持原样，即使预设本来会压缩；命中 `always` 的内容无视长度阈值强制压缩。两者同时命中时 `never` 优先；无效正则会忽略；最多 50 条、每条 200 字符。错误结果和 `token_saver` 自身的结果始终受保护。
-- **看板**：顶栏支持档位切换与暂停；请求明细支持翻页；底部新增 7 日每日账单、示例价格换算（只保存在浏览器）、浪费来源榜、原文取回/搜索统计和规则编辑器。新增文案全部中英双语。
-- **控制接口**：同源、需认证的 `POST /token-saver/control` 接受 `{ "action": "preset", "preset": "aggressive" }`、`{ "action": "pause", "sessionId": "...", "paused": true }`、`{ "action": "rules", "rules": [...] }` 和 `{ "action": "toggle", "key": "compactResults", "value": false }`。不新开端口，设置写入本机同一份统计文件。
+- **看板**：顶栏支持档位切换与暂停；请求明细支持翻页；底部新增 7 日每日账单、示例价格换算（只保存在浏览器）、浪费来源榜、原文取回/搜索统计、真实用量校准、会话时间线、可调预算护栏和规则编辑器。新增文案全部中英双语。
+- **控制接口**：同源、需认证的 `POST /token-saver/control` 接受 `{ "action": "preset", "preset": "auto" }`、`{ "action": "pause", "sessionId": "...", "paused": true }`、`{ "action": "rules", "rules": [...] }`、`{ "action": "tuning", "maxShrinkPercent": 65, "reserveRecentTurns": 1 }` 和 `{ "action": "toggle", "key": "compactResults", "value": false }`。不新开端口，设置写入本机同一份统计文件。
 
 ## 配置
 
@@ -207,7 +209,9 @@ dsh plugin --profile <profile> add <spec>
 | 键 | 默认值 | 作用 |
 | --- | ---: | --- |
 | `enabled` | `true` | 总开关，控制后续压缩、工具限制与请求记录。设为 `false` 会停止继续优化并释放限制。 |
-| `preset` | `"standard"` | 省 Token 预设：`light` / `standard` / `aggressive`。配置里单独写的阈值会覆盖预设值。 |
+| `preset` | `"auto"` | 省 Token 预设：`auto` / `light` / `standard` / `aggressive`。自动档按上下文与任务精度为每个会话选档；配置里单独写的阈值会覆盖预设值。 |
+| `maxShrinkPercent` | `65` | 单次请求最多压缩百分比，范围 10–95%。先保住最近 `reserveRecentTurns` 个用户轮，再在预算内从旧到新压缩。 |
+| `reserveRecentTurns` | `1` | 保持逐字节原样的最新真实用户轮数量，范围 0–5。 |
 | `rules` | `[]` | 最多 50 条 never/always 规则，可按工具名、纯文本或正则匹配；`never` 优先于 `always`，详见上文规则说明。 |
 | `neverHideTools` | `[]` | 永不折叠名单：最多 30 个工具名或 `*` 通配符（如 `qq_*`、`mcp__github__*`），不区分大小写。命中的工具不受「按需展示」影响、始终留给模型；也可在看板「自定义规则」卡片里增删。QQ / snowluma 工具已内置保护，无需填写。 |
 | `hideToolGroups` | `true` | 用 agent 作用域限制收起已识别的可选组。`false` 时工具全可见，`load`/`unload` 会提示隐藏功能已关闭。 |

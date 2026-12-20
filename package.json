@@ -1,7 +1,7 @@
 {
   "name": "@hxd3b_23600055/dsh-token-saver",
-  "version": "2.1.1",
-  "description": "Cross-platform token-saving plugin for DeepSeek Harness (DSH): three saving presets, per-session pause, never/always rules, on-demand tool disclosure, reversible tool-result compaction, duplicate-result folding and ref search, plus a bilingual local dashboard with daily ledger, waste badges and request history.",
+  "version": "2.3.0",
+  "description": "Cross-platform token-saving plugin for DeepSeek Harness (DSH): an auto preset with a hard shrink budget, reversible tool-result compaction, duplicate-result folding, on-demand tool groups and never/always rules, real model-usage calibration, a session timeline, and a bilingual local dashboard.",
   "license": "MIT",
   "author": "dsh-token-saver contributors",
   "repository": {

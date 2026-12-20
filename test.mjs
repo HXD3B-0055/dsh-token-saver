@@ -8,7 +8,9 @@ import { apply, __testing, name, inject } from './index.js';
 const T = __testing;
 const root = path.dirname(fileURLToPath(import.meta.url));
 const workspace = path.dirname(root);
-const cfg = T.normalizeConfig({});
+// Legacy behavioral fixtures below isolate tier/dedupe behavior from the new
+// v2.3 default preset (auto) and always-on shrink cap.
+const cfg = T.normalizeConfig({ preset: 'standard', maxShrinkPercent: 95, reserveRecentTurns: 0 });
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'token saver 测试-'));
 const statsFile = path.join(tmpRoot, '子目录 with spaces', 'stats.json');
 const pass = (label) => console.log('PASS', label);
@@ -56,6 +58,9 @@ assert.equal(name, 'token-saver');
 assert.ok(Array.isArray(inject) && inject.includes('tools'));
 assert.equal(T.DEFAULTS.dedupeResults, true);
 assert.equal(T.DEFAULTS.oldThreshold, 1800);
+assert.equal(T.DEFAULTS.preset, 'auto');
+assert.equal(T.DEFAULTS.maxShrinkPercent, 65);
+assert.equal(T.DEFAULTS.reserveRecentTurns, 1);
 assert.equal(T.normalizeConfig({ dedupeResults: false }).dedupeResults, false);
 assert.equal(T.normalizeConfig({ dedupeResults: 'no' }).dedupeResults, true);
 assert.equal(T.groupFor('mcp__snowluma__qq_send_message', cfg), null);
@@ -111,7 +116,7 @@ ok('defaults/groups');
 {
   T.reset(); T.setStatsFile(path.join(tmpRoot, 'no-dedupe.json'));
   const s = fakeSession('s2', makeHistory(true));
-  await T.onPreStep({ agent: { session: s } }, async () => undefined, T.normalizeConfig({ dedupeResults: false }), {});
+  await T.onPreStep({ agent: { session: s } }, async () => undefined, T.normalizeConfig({ dedupeResults: false, preset: 'standard', maxShrinkPercent: 95, reserveRecentTurns: 0 }), {});
   assert.equal(s.deriveMessages().filter((m) => /^\[TS去重/.test(txt(m))).length, 0);
   assert.ok(s.deriveMessages().filter((m) => /^\[TS压缩/.test(txt(m))).length >= 3);
   ok('dedupeResults:false disables only dedupe');
@@ -129,7 +134,9 @@ ok('defaults/groups');
   T.reset(); T.setStatsFile(path.join(tmpRoot, 'json.json'));
   const a = JSON.stringify({ alpha: Array.from({ length: 220 }, (_, i) => ({ i, s: 'value ' + i })) });
   const b = JSON.stringify(JSON.parse(a), null, 2);
-  const rows = [userMsg('a'), { role: 'tool', toolCallId: 'j1', content: [{ type: 'text', text: a }] }, { role: 'tool', toolCallId: 'j2', content: [{ type: 'text', text: b }] }, userMsg('b'), userMsg('c')];
+  // Extra user text keeps the new hard budget cap (<=95% of context) above the
+  // combined dedupe + compaction gain exercised by this legacy fixture.
+  const rows = [userMsg('a'.repeat(1000)), { role: 'tool', toolCallId: 'j1', content: [{ type: 'text', text: a }] }, { role: 'tool', toolCallId: 'j2', content: [{ type: 'text', text: b }] }, userMsg('b'), userMsg('c')];
   const s = fakeSession('json', rows);
   await T.onPreStep({ agent: { session: s } }, async () => undefined, cfg, {});
   const tombstones = s.deriveMessages().filter((m) => /^\[TS去重 ref=/.test(txt(m)));
@@ -342,7 +349,7 @@ function makeHost() {
   assert.equal(disk.schema, 2); assert.equal(disk.sessions[0].totals.dedupedResults, 35);
   assert.deepEqual(disk.sessions[0].loadedGroups, ['schedule']);
   const payload = T.buildStatsPayload(cfg);
-  assert.equal(payload.version, '2.1.1'); assert.equal(payload.schemaVersion, 2);
+  assert.equal(payload.version, '2.3.0'); assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.config.dedupeResults, true);
   assert.ok(payload.overall.dedupCharsSaved > 0 && payload.overall.dedupedResults === 35);
   assert.ok(payload.sessions[0].loadedGroups.includes('schedule') && payload.sessions[0].toolGroups.some((g) => g.id === 'schedule' && g.loaded));
@@ -516,7 +523,7 @@ function makeHost() {
 // --- compactResults:false disables visible normalization/minify/compaction only; dedupe stays real ---
 {
   T.reset(); T.setStatsFile(path.join(tmpRoot, 'no-compact.json'));
-  const noCompact = T.normalizeConfig({ compactResults: false });
+  const noCompact = T.normalizeConfig({ compactResults: false, preset: 'standard', maxShrinkPercent: 95, reserveRecentTurns: 0 });
   const msgs = makeHistory(true);
   const noisyC = 'C'.repeat(7000) + '   \n\n\nEND   \n\n\n';
   msgs[4].content[0].text = noisyC;
@@ -547,7 +554,7 @@ function makeHost() {
   const custom = T.normalizeConfig({ preset: 'light', oldThreshold: 7777, dedupeResults: true });
   assert.equal(custom.oldThreshold, 7777); assert.equal(custom.dedupeResults, true);
   const invalid = T.normalizeConfig({ preset: 'ultra' });
-  assert.equal(invalid.preset, 'standard'); assert.equal(invalid.oldThreshold, 1800);
+  assert.equal(invalid.preset, 'auto'); assert.equal(invalid.oldThreshold, 1800);
   const mutable = T.normalizeConfig({ preset: 'standard' });
   assert.equal(T.applyPresetToConfig(mutable, 'aggressive'), true);
   assert.equal(mutable.preset, 'aggressive'); assert.equal(mutable.recentThreshold, 1500); assert.equal(mutable.oldHead, 240);
@@ -579,7 +586,7 @@ function makeHost() {
     userMsg('u2'), { role: 'tool', toolCallId: 'force', name: 'force_tool', isError: false, content: [{ type: 'text', text: 'FORCE-MARK ' + 'F'.repeat(300) }] },
     userMsg('u3'),
   ];
-  const applyCfg = T.normalizeConfig({ rules: [
+  const applyCfg = T.normalizeConfig({ preset: 'standard', maxShrinkPercent: 95, reserveRecentTurns: 0, rules: [
     { mode: 'never', target: 'text', value: 'KEEP-MARK' },
     { mode: 'always', target: 'text', value: 'FORCE-MARK' },
   ] });
@@ -652,6 +659,102 @@ function makeHost() {
   await assert.rejects(() => T.handleControlRequest({ body: { action: 'preset', preset: 'bad' } }, cc, {}), /invalid-preset/);
   await assert.rejects(() => T.handleControlRequest({ body: { action: 'unknown' } }, cc, {}), /unknown-action/);
   ok('v2.1 control endpoint: preset, pause, rules, toggle, neverHideTools and validation');
+}
+
+// --- v2.3 auto preset, tuning, real usage calibration, budget cap, reserve turns ---
+{
+  assert.equal(T.autoPresetFor(5000, '').preset, 'light');
+  assert.equal(T.autoPresetFor(150000, '继续优化').preset, 'standard');
+  assert.equal(T.autoPresetFor(900000, '继续优化').preset, 'aggressive');
+  const precise = T.autoPresetFor(900000, '请逐字保留原文，不要省略任何内容');
+  assert.equal(precise.preset, 'standard'); assert.equal(precise.reason, 'precise');
+  const base = T.normalizeConfig({});
+  assert.equal(base.preset, 'auto');
+  const eff = T.effectiveConfigFor({ ...base, maxShrinkPercent: 42, reserveRecentTurns: 3 }, { preset: 'aggressive' });
+  assert.equal(eff.oldThreshold, 900);
+  assert.equal(eff.maxShrinkPercent, 42, 'auto preset must not override explicit budget');
+  assert.equal(eff.reserveRecentTurns, 3, 'auto preset must not override explicit reserved turns');
+  assert.equal(T.normalizeConfig({ maxShrinkPercent: 999 }).maxShrinkPercent, 95);
+  assert.equal(T.normalizeConfig({ maxShrinkPercent: 1 }).maxShrinkPercent, 10);
+  assert.equal(T.normalizeConfig({ reserveRecentTurns: 99 }).reserveRecentTurns, 5);
+  assert.equal(T.normalizeConfig({ reserveRecentTurns: -3 }).reserveRecentTurns, 0);
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v23-tuning.json')); T.ensureStatsLoaded();
+  const cc = T.normalizeConfig({});
+  const tr = await T.handleControlRequest({ body: { action: 'tuning', maxShrinkPercent: 33, reserveRecentTurns: 4 } }, cc, {});
+  assert.equal(tr.ok, true); assert.equal(cc.maxShrinkPercent, 33); assert.equal(cc.reserveRecentTurns, 4);
+  assert.equal(T.storedPrefs().maxShrinkPercent, 33); assert.equal(T.storedPrefs().reserveRecentTurns, 4);
+  const eff2 = T.effectiveConfigFor(cc, { preset: 'light' });
+  assert.equal(eff2.maxShrinkPercent, 33); assert.equal(eff2.reserveRecentTurns, 4);
+  await assert.rejects(() => T.handleControlRequest({ body: { action: 'tuning', maxShrinkPercent: 'NaN' } }, cc, {}), /invalid-max-shrink/);
+  await assert.rejects(() => T.handleControlRequest({ body: { action: 'tuning', reserveRecentTurns: 'x' } }, cc, {}), /invalid-reserve-turns/);
+  const pres = await T.handleControlRequest({ body: { action: 'preset', preset: 'auto' } }, cc, {});
+  assert.equal(pres.ok, true); assert.equal(cc.preset, 'auto');
+  ok('v2.3 auto preset selection, safety budget clamps, tuning persistence, precise-task downgrade');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v23-usage.json')); T.ensureStatsLoaded();
+  const st = T.sessionState('usage-s');
+  const item = { at: 1000, sentChars: 4000 };
+  T.recordUsage(st, item, { inputTokens: 1000, outputTokens: 200, totalTokens: 1200, cacheReadTokens: 300, cacheWriteTokens: 50, reasoningTokens: 80 });
+  assert.ok(item.usage);
+  T.recordUsage(st, item, { inputTokens: 9999, outputTokens: 9999 });
+  assert.equal(st.usage.requests, 1, 'same request cannot count usage twice');
+  assert.equal(st.usage.inputTokens, 1000); assert.equal(st.usage.comparedSentChars, 4000);
+  const sum = T.summarizeUsage(st.usage);
+  assert.equal(sum.cacheHitPercent, 23.1);
+  assert.equal(sum.calibration, 1);
+  assert.equal(sum.charsPerInputToken, 4);
+  T.recordUsage(st, { at: 2000, sentChars: 2000 }, { inputTokens: 800, outputTokens: 100 });
+  assert.equal(st.usage.requests, 2); assert.equal(st.usage.inputTokens, 1800);
+  assert.equal(st.usage.totalTokens, 2100); assert.equal(st.usage.comparedSentTokens, 1500);
+  assert.equal(T.sanitizeUsage({ inputTokens: 0, outputTokens: 0, totalTokens: 0 }), null);
+  assert.equal(T.sanitizeUsage({ inputTokens: -500, outputTokens: 100, totalTokens: 100 }).inputTokens, 0);
+  const p = T.buildStatsPayload(T.normalizeConfig({}));
+  const s = p.sessions.find((x) => x.id === 'usage-s');
+  assert.equal(s.usage.requests, 2); assert.equal(s.usage.inputTokens, 1800);
+  assert.equal(p.usage.requests, 2); assert.equal(p.usage.inputTokens, 1800);
+  ok('v2.3 real usage accounting: sanitize, dedupe per request, cache hit and calibration');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v23-cap.json'));
+  const capCfg = T.normalizeConfig({ preset: 'standard', maxShrinkPercent: 10, reserveRecentTurns: 0 });
+  const huge = 'G'.repeat(9000);
+  const msgs = [userMsg('u1'), { role: 'tool', toolCallId: 'g1', name: 'grep', content: [{ type: 'text', text: huge }] }, userMsg('u2')];
+  const s = fakeSession('cap-s', msgs);
+  await T.onPreStep({ agent: { session: s } }, async () => undefined, capCfg, {});
+  assert.equal(txt(s.deriveMessages()[1]), huge, 'single edit over the 10% cap is rejected');
+  const st = T.sessionState('cap-s');
+  assert.ok(st.events.some((e) => e.type === 'budget' && e.detail.includes('limit 10%')), 'budget hit is recorded once');
+  ok('v2.3 hard shrink budget: over-budget edits are rejected and logged');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v23-reserve.json'));
+  const rCfg = T.normalizeConfig({ preset: 'standard', maxShrinkPercent: 95, reserveRecentTurns: 1 });
+  const mk = (ch) => ({ role: 'tool', toolCallId: ch, name: 'read', content: [{ type: 'text', text: ch.repeat(8000) }] });
+  const msgs = [userMsg('u1'), mk('A'), userMsg('u2'), mk('B'), userMsg('u3'), mk('C')];
+  const s = fakeSession('reserve-s', msgs);
+  await T.onPreStep({ agent: { session: s } }, async () => undefined, rCfg, {});
+  const out = s.deriveMessages();
+  assert.match(txt(out[1]), /^\[TS压缩 ref=/, 'older result compacts');
+  assert.match(txt(out[3]), /^\[TS压缩 ref=/, 'completed turn before the reserved turn compacts');
+  assert.equal(txt(out[5]), msgs[5].content[0].text, 'newest human turn stays intact');
+  ok('v2.3 reserveRecentTurns keeps the newest human turn byte-identical');
+}
+{
+  T.reset(); T.setStatsFile(path.join(tmpRoot, 'v23-auto-run.json'));
+  const acfg = T.normalizeConfig({});
+  const s = fakeSession('auto-s', makeHistory(false));
+  await T.onPreStep({ agent: { session: s } }, async () => undefined, acfg, {});
+  const st = T.sessionState('auto-s');
+  assert.ok(st.lastAuto && ['light', 'standard', 'aggressive'].includes(st.lastAuto.preset));
+  assert.ok(st.events.some((e) => e.type === 'auto'));
+  T.recordEvent(st, 'pause', 'on');
+  const p = T.buildStatsPayload(acfg);
+  const sess = p.sessions.find((x) => x.id === 'auto-s');
+  assert.equal(sess.auto.preset, st.lastAuto.preset);
+  assert.ok(sess.events.some((e) => e.type === 'pause'));
+  assert.ok(Array.isArray(sess.events) && sess.events.length >= 2);
+  ok('v2.3 automatic preset is recorded on session state and timeline payload');
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

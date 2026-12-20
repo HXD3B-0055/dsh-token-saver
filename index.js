@@ -25,7 +25,7 @@ export const inject = ['tools'];
 
 const DEFAULTS = {
   enabled: true,
-  preset: 'standard',
+  preset: 'auto',
   hideToolGroups: true,
   compactResults: true,
   compactArgs: true,
@@ -49,15 +49,17 @@ const DEFAULTS = {
   groupMcpServers: true,
   neverHideTools: [],
   rules: [],
+  maxShrinkPercent: 65,
+  reserveRecentTurns: 1,
 };
 
-const PRESET_NAMES = ['light', 'standard', 'aggressive'];
+const PRESET_NAMES = ['auto', 'light', 'standard', 'aggressive'];
 const PRESET_KEYS = [
   'oldThreshold', 'oldHead', 'oldTail',
   'recentThreshold', 'recentHead', 'recentTail',
   'currentThreshold', 'currentHead', 'currentTail',
   'argsMinChars', 'argsHead', 'argsTail',
-  'jsonMinifyThreshold', 'dedupeResults',
+  'jsonMinifyThreshold', 'dedupeResults', 'maxShrinkPercent', 'reserveRecentTurns',
 ];
 const PRESETS = {
   light: {
@@ -66,6 +68,7 @@ const PRESETS = {
     currentThreshold: 16000, currentHead: 4000, currentTail: 1200,
     argsMinChars: 3000, argsHead: 600, argsTail: 180,
     jsonMinifyThreshold: 4000, dedupeResults: false,
+    maxShrinkPercent: 50, reserveRecentTurns: 2,
   },
   standard: Object.fromEntries(PRESET_KEYS.map((key) => [key, DEFAULTS[key]])),
   aggressive: {
@@ -74,6 +77,7 @@ const PRESETS = {
     currentThreshold: 3000, currentHead: 1000, currentTail: 350,
     argsMinChars: 600, argsHead: 200, argsTail: 60,
     jsonMinifyThreshold: 800, dedupeResults: true,
+    maxShrinkPercent: 85, reserveRecentTurns: 1,
   },
 };
 
@@ -155,14 +159,17 @@ function ruleDecision(cfg, toolName, text) {
 }
 
 function applyPresetToConfig(cfg, preset) {
-  if (!cfg || !PRESETS[preset]) return false;
-  for (const key of PRESET_KEYS) cfg[key] = PRESETS[preset][key];
+  if (!cfg || (preset !== 'auto' && !PRESETS[preset])) return false;
+  const base = preset === 'auto' ? PRESETS.standard : PRESETS[preset];
+  for (const key of PRESET_KEYS) cfg[key] = base[key];
   cfg.preset = preset;
   return true;
 }
 
 function clampConfig(out) {
   out.maxRecallChars = Math.max(200, Math.min(3500, out.maxRecallChars));
+  out.maxShrinkPercent = Math.max(10, Math.min(95, Math.round(Number(out.maxShrinkPercent) || 65)));
+  out.reserveRecentTurns = Math.max(0, Math.min(5, Math.floor(Number(out.reserveRecentTurns) || 0)));
   out.oldThreshold = Math.max(500, out.oldThreshold);
   out.recentThreshold = Math.max(600, out.recentThreshold);
   out.currentThreshold = Math.max(1000, out.currentThreshold);
@@ -180,15 +187,18 @@ function clampConfig(out) {
 
 function normalizeConfig(raw) {
   const input = raw && typeof raw === 'object' ? raw : {};
-  const preset = typeof input.preset === 'string' && PRESETS[input.preset] ? input.preset : 'standard';
-  const out = { ...DEFAULTS, ...PRESETS[preset], preset, rules: [], neverHideTools: [] };
+  const preset = typeof input.preset === 'string' && PRESET_NAMES.includes(input.preset) ? input.preset : 'auto';
+  const base = preset === 'auto' ? PRESETS.standard : PRESETS[preset];
+  const out = { ...DEFAULTS, ...base, preset, rules: [], neverHideTools: [] };
   for (const [key, fallback] of Object.entries(DEFAULTS)) {
     if (key === 'preset' || key === 'rules' || key === 'neverHideTools') continue;
     const value = input[key];
     if (typeof fallback === 'boolean') {
       if (typeof value === 'boolean') out[key] = value;
     } else if (typeof value === 'number') {
-      if (Number.isFinite(value) && value >= 1) out[key] = Math.floor(value);
+      if (key === 'reserveRecentTurns') {
+        if (Number.isFinite(value)) out[key] = Math.max(0, Math.floor(value));
+      } else if (Number.isFinite(value) && value >= 1) out[key] = Math.floor(value);
     }
   }
   out.preset = preset;
@@ -389,10 +399,116 @@ const GROUP_BY_ID = new Map(GROUPS.map((g) => [g.id, g]));
 const MAX_SESSIONS = 40;
 const MAX_REF_CHARS = 4_000_000;
 const MAX_HISTORY = 32;
-const VERSION = '2.1.1';
+const MAX_EVENTS = 80;
+const VERSION = '2.3.0';
 const STATS_SCHEMA = 2;
 const MIN_DEDUPE_GAIN = 64;
 const MAX_LEDGER_ENTRIES = 4096;
+
+const PRECISE_TASK_RE = /(原文|完整(?:列出|输出|保留)?|逐字|一字不差|精确(?:匹配|修改|定位)?|不要省略|别省略|不要动|只改|代码审查|报错|error|stack|traceback|完整代码)/i;
+
+function autoPresetFor(contextChars, lastText) {
+  const size = safeNumber(contextChars);
+  let preset = 'light';
+  let reason = 'small';
+  if (size >= 800000) { preset = 'aggressive'; reason = 'large'; }
+  else if (size >= 120000) { preset = 'standard'; reason = 'medium'; }
+  if (preset === 'aggressive' && size < 2000000 && PRECISE_TASK_RE.test(String(lastText || ''))) {
+    preset = 'standard';
+    reason = 'precise';
+  }
+  return { preset, reason, contextChars: size, at: Date.now() };
+}
+
+function effectiveConfigFor(cfg, info) {
+  const base = PRESETS[info && info.preset] || PRESETS.standard;
+  const out = { ...cfg };
+  for (const key of PRESET_KEYS) {
+    // The automatic preset adjusts compaction thresholds, never the user's
+    // explicit safety budget (maxShrinkPercent / reserveRecentTurns).
+    if (key === 'maxShrinkPercent' || key === 'reserveRecentTurns') continue;
+    out[key] = base[key];
+  }
+  out.preset = 'auto';
+  return out;
+}
+
+function lastHumanTextOf(messages) {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!msg || msg.role !== 'user') continue;
+    const kind = msg.source && typeof msg.source === 'object' ? msg.source.kind : undefined;
+    if (kind && kind !== 'user') continue;
+    const text = typeof msg.content === 'string'
+      ? msg.content
+      : (Array.isArray(msg.content) ? msg.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n') : '');
+    if (text) return text;
+  }
+  return '';
+}
+
+function emptyUsage() {
+  return {
+    requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0,
+    cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0,
+    comparedSentChars: 0, comparedSentTokens: 0,
+  };
+}
+
+function sanitizeUsage(raw) {
+  if (!isPlainObject(raw)) return null;
+  const inputTokens = safeNumber(raw.inputTokens);
+  const outputTokens = safeNumber(raw.outputTokens);
+  const totalTokens = safeNumber(raw.totalTokens) || inputTokens + outputTokens;
+  if (!inputTokens && !outputTokens && !totalTokens) return null;
+  return {
+    inputTokens, outputTokens, totalTokens,
+    cacheReadTokens: safeNumber(raw.cacheReadTokens),
+    cacheWriteTokens: safeNumber(raw.cacheWriteTokens),
+    reasoningTokens: safeNumber(raw.reasoningTokens),
+  };
+}
+
+function sanitizeUsageAggregate(raw) {
+  const out = emptyUsage();
+  if (!isPlainObject(raw)) return out;
+  for (const key of Object.keys(out)) out[key] = safeNumber(raw[key]);
+  return out;
+}
+
+function summarizeUsage(raw) {
+  const u = sanitizeUsageAggregate(raw);
+  const cacheBase = u.inputTokens + u.cacheReadTokens;
+  return {
+    ...u,
+    cacheHitPercent: u.inputTokens > 0 ? Math.min(100, Math.round((u.cacheReadTokens / Math.max(1, u.inputTokens + u.cacheReadTokens)) * 1000) / 10) : 0,
+    calibration: u.comparedSentTokens > 0 ? Math.round((u.inputTokens / u.comparedSentTokens) * 1000) / 1000 : 0,
+    charsPerInputToken: u.comparedSentChars > 0 && u.inputTokens > 0 ? Math.round((u.comparedSentChars / u.inputTokens) * 100) / 100 : 0,
+    cacheBase,
+  };
+}
+
+function sanitizeEvents(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const row of raw.slice(-MAX_EVENTS)) {
+    if (!isPlainObject(row)) continue;
+    const at = Number.isFinite(row.at) && row.at > 0 ? Math.floor(row.at) : 0;
+    const type = typeof row.type === 'string' ? row.type.slice(0, 24) : '';
+    const detail = typeof row.detail === 'string' ? row.detail.slice(0, 240) : '';
+    if (!at || !type) continue;
+    out.push({ at, type, detail });
+  }
+  return out.slice(-MAX_EVENTS);
+}
+
+function recordEvent(state, type, detail) {
+  if (!state || typeof type !== 'string' || !type) return;
+  if (!Array.isArray(state.events)) state.events = [];
+  state.events.push({ at: Date.now(), type: type.slice(0, 24), detail: String(detail || '').slice(0, 240) });
+  if (state.events.length > MAX_EVENTS) state.events.splice(0, state.events.length - MAX_EVENTS);
+}
 const MAX_SESSION_ID_CHARS = 256;
 const MAX_DAILY_DAYS = 120;
 const UNSAFE_RESTORE_IDS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -449,6 +565,9 @@ function sessionState(id) {
     paused: false,
     recallStats: {},
     daily: {},
+    usage: emptyUsage(),
+    events: [],
+    lastAuto: null,
   };
   sessions.set(key, state);
   while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
@@ -512,6 +631,8 @@ function sanitizeHistoryItem(item) {
     compactedArgs: num(item.compactedArgs),
     dedupedResults: num(item.dedupedResults),
     dedupCharsSaved,
+    usage: sanitizeUsage(item.usage) || undefined,
+    autoPreset: PRESET_NAMES.includes(item.autoPreset) ? item.autoPreset : undefined,
   };
 }
 
@@ -573,6 +694,16 @@ function applyRestoredStats(state, item) {
   if (Number.isFinite(item.createdAt)) state.createdAt = item.createdAt;
   if (Number.isFinite(item.lastUsedAt)) state.lastUsedAt = item.lastUsedAt;
   state.paused = item.paused === true;
+  state.usage = sanitizeUsageAggregate(item.usage);
+  state.events = sanitizeEvents(item.events);
+  state.lastAuto = isPlainObject(item.lastAuto) && PRESETS[item.lastAuto.preset]
+    ? {
+      preset: item.lastAuto.preset,
+      reason: typeof item.lastAuto.reason === 'string' ? item.lastAuto.reason.slice(0, 24) : 'small',
+      contextChars: safeNumber(item.lastAuto.contextChars),
+      at: Number.isFinite(item.lastAuto.at) ? item.lastAuto.at : Date.now(),
+    }
+    : null;
   const t = isPlainObject(item.totals) ? item.totals : {};
   const num = safeNumber;
   state.totals = {
@@ -713,9 +844,11 @@ function ensureStatsLoaded() {
     if (isPlainObject(raw.legacy)) legacySummary = raw.legacy;
     if (isPlainObject(raw.prefs)) {
       storedPrefs = {
-        preset: typeof raw.prefs.preset === 'string' && PRESETS[raw.prefs.preset] ? raw.prefs.preset : '',
+        preset: typeof raw.prefs.preset === 'string' && PRESET_NAMES.includes(raw.prefs.preset) ? raw.prefs.preset : '',
         rules: normalizeRules(raw.prefs.rules),
         neverHideTools: normalizeNeverHideTools(raw.prefs.neverHideTools),
+        maxShrinkPercent: Number.isFinite(raw.prefs.maxShrinkPercent) ? raw.prefs.maxShrinkPercent : undefined,
+        reserveRecentTurns: Number.isFinite(raw.prefs.reserveRecentTurns) ? raw.prefs.reserveRecentTurns : undefined,
         loaded: true,
       };
     }
@@ -822,11 +955,16 @@ function flushPersist() {
         paused: state.paused === true,
         recallStats: sanitizeRecallStats(state.recallStats),
         daily: sanitizeDaily(state.daily),
+        usage: { ...emptyUsage(), ...(state.usage || {}) },
+        events: sanitizeEvents(state.events),
+        lastAuto: state.lastAuto || undefined,
       }));
     const prefs = activeConfig ? {
-      preset: PRESETS[activeConfig.preset] ? activeConfig.preset : 'standard',
+      preset: PRESET_NAMES.includes(activeConfig.preset) ? activeConfig.preset : 'auto',
       rules: normalizeRules(activeConfig.rules),
       neverHideTools: normalizeNeverHideTools(activeConfig.neverHideTools),
+      maxShrinkPercent: activeConfig.maxShrinkPercent,
+      reserveRecentTurns: activeConfig.reserveRecentTurns,
     } : undefined;
     const payload = JSON.stringify({
       schema: STATS_SCHEMA, updatedAt: Date.now(), legacy: legacySummary || undefined,
@@ -1024,7 +1162,8 @@ function userTurnIndices(messages) {
   let prevHuman = -1;
   let lastAny = -1;
   let prevAny = -1;
-  if (!Array.isArray(messages)) return { lastHuman, prevHuman, lastAny, prevAny };
+  const humanIndices = [];
+  if (!Array.isArray(messages)) return { lastHuman, prevHuman, lastAny, prevAny, humanIndices };
   messages.forEach((msg, index) => {
     if (!msg || msg.role !== 'user') return;
     prevAny = lastAny;
@@ -1033,12 +1172,13 @@ function userTurnIndices(messages) {
     if (kind && kind !== 'user') return;
     prevHuman = lastHuman;
     lastHuman = index;
+    humanIndices.push(index);
   });
   if (lastHuman < 0) {
     lastHuman = lastAny;
     prevHuman = prevAny;
   }
-  return { lastHuman, prevHuman, lastAny, prevAny };
+  return { lastHuman, prevHuman, lastAny, prevAny, humanIndices };
 }
 
 function tierForMessage(index, turns) {
@@ -1196,6 +1336,9 @@ function summarizeSession(id, state, config) {
     loadedGroups: [...(state.loadedGroups || [])],
     toolGroups: toolGroupRows(state, cfg),
     paused: state.paused === true,
+    auto: state.lastAuto || null,
+    usage: summarizeUsage(state.usage),
+    events: sanitizeEvents(state.events).slice(-40),
     ...summarizeTotals(state.totals),
   };
 }
@@ -1207,6 +1350,7 @@ function buildStatsPayload(cfg) {
   const daily = {};
   const wasteByTool = new Map();
   const recallByTool = new Map();
+  const usageAggregate = emptyUsage();
   const options = cfg || DEFAULTS;
   for (const [id, state] of sessions) {
     sessionsList.push(summarizeSession(id, state, options));
@@ -1223,6 +1367,8 @@ function buildStatsPayload(cfg) {
     aggregate.recalls += state.totals.recalls || 0;
     aggregate.recallChars += state.totals.recallChars || 0;
     aggregate.searches += state.totals.searches || 0;
+    const u = sanitizeUsageAggregate(state.usage);
+    for (const key of Object.keys(usageAggregate)) usageAggregate[key] += u[key];
     for (const [day, row] of Object.entries(state.daily || {})) {
       if (!daily[day]) daily[day] = { requests: 0, savedChars: 0, baseChars: 0 };
       daily[day].requests += row.requests || 0;
@@ -1264,13 +1410,14 @@ function buildStatsPayload(cfg) {
     generatedAt: Date.now(),
     legacy: legacySummary || undefined,
     overall: summarizeTotals(aggregate),
+    usage: summarizeUsage(usageAggregate),
     sessions: sessionsList,
     daily: dailyRows,
     topWaste,
     topRecalled,
     config: {
       enabled: options.enabled !== false,
-      preset: PRESET_NAMES.includes(options.preset) ? options.preset : 'standard',
+      preset: PRESET_NAMES.includes(options.preset) ? options.preset : 'auto',
       rules: normalizeRules(options.rules),
       neverHideTools: normalizeNeverHideTools(options.neverHideTools),
       oldThreshold: options.oldThreshold,
@@ -1294,6 +1441,8 @@ function buildStatsPayload(cfg) {
       autoActivate: options.autoActivate !== false,
       jsonMinifyThreshold: options.jsonMinifyThreshold,
       maxRecallChars: options.maxRecallChars,
+      maxShrinkPercent: options.maxShrinkPercent,
+      reserveRecentTurns: options.reserveRecentTurns,
     },
     errors: { count: errorCount, last: lastError || undefined },
   };
@@ -1365,6 +1514,7 @@ function recordRecall(state, ref, entry, mode, chars) {
   }
   row.via[mode] = safeNumber(row.via[mode]) + 1;
   row.lastAt = Date.now();
+  recordEvent(state, 'recall', `${row.tool} · ${mode} · ${key}${mode === 'search' ? '' : ` · ${chars}字`}`);
   schedulePersist();
 }
 
@@ -1399,6 +1549,7 @@ function searchRefs(state, args) {
     if (count > 0) found.push({ ref, entry, text, count, hits });
   }
   state.totals.searches = safeNumber(state.totals.searches) + 1;
+  recordEvent(state, 'search', `"${query.slice(0, 60)}" · ${found.length} refs`);
   schedulePersist();
   if (!found.length) {
     return `没有 ref 命中 query="${query}"（当前缓存 ${state.refs.size} 个可召回 ref）。可以换一个更短的关键词，或直接 recall(ref=...) 看某条原文。`;
@@ -1584,6 +1735,7 @@ function handleTool(args, exec, config) {
       }
     }
     const verb = activate ? '已加载' : '已卸载';
+    if (touched.length) recordEvent(state, 'tools', `${verb} ${touched.join(', ').slice(0, 160)}`);
     return `${verb}：${touched.join(', ') || '无'}${unknown.length ? `；未知：${unknown.join(', ')}` : ''}。将在本工具返回前更新限制，下个模型步生效。`;
   }
   if (action === 'recall') {
@@ -1636,6 +1788,8 @@ function persistPrefsFromConfig(cfg) {
     preset: cfg.preset,
     rules: normalizeRules(cfg.rules),
     neverHideTools: normalizeNeverHideTools(cfg.neverHideTools),
+    maxShrinkPercent: cfg.maxShrinkPercent,
+    reserveRecentTurns: cfg.reserveRecentTurns,
     loaded: true,
   };
 }
@@ -1686,22 +1840,33 @@ async function handleControlRequest(request, cfg, ctx) {
     if (!applyPresetToConfig(cfg, preset)) throw new Error('invalid-preset');
     persistPrefsFromConfig(cfg);
     syncAllAgents(activeCtx || ctx, cfg);
+    for (const [, state] of sessions) recordEvent(state, 'preset', preset);
   } else if (action === 'pause') {
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
     if (!sessionId || sessionId.length > MAX_SESSION_ID_CHARS) throw new Error('invalid-session');
     const state = sessionState(sessionId);
     state.paused = body.paused !== false;
+    recordEvent(state, 'pause', state.paused ? 'on' : 'off');
     syncAllAgents(activeCtx || ctx, cfg);
   } else if (action === 'rules') {
     if (!Array.isArray(body.rules)) throw new Error('invalid-rules');
     cfg.rules = normalizeRules(body.rules);
     persistPrefsFromConfig(cfg);
+    for (const [, state] of sessions) recordEvent(state, 'rules', `${cfg.rules.length} rules`);
   } else if (action === 'neverHideTools') {
     const raw = body.neverHideTools !== undefined ? body.neverHideTools : body.patterns;
     if (!Array.isArray(raw) && typeof raw !== 'string') throw new Error('invalid-never-hide-tools');
     cfg.neverHideTools = normalizeNeverHideTools(raw);
     persistPrefsFromConfig(cfg);
     syncAllAgents(activeCtx || ctx, cfg);
+    for (const [, state] of sessions) recordEvent(state, 'tools', `pin ${cfg.neverHideTools.join(', ').slice(0, 150)}`);
+  } else if (action === 'tuning') {
+    if (body.maxShrinkPercent !== undefined && !Number.isFinite(Number(body.maxShrinkPercent))) throw new Error('invalid-max-shrink');
+    if (body.reserveRecentTurns !== undefined && !Number.isFinite(Number(body.reserveRecentTurns))) throw new Error('invalid-reserve-turns');
+    if (body.maxShrinkPercent !== undefined) cfg.maxShrinkPercent = Math.max(10, Math.min(95, Math.round(Number(body.maxShrinkPercent))));
+    if (body.reserveRecentTurns !== undefined) cfg.reserveRecentTurns = Math.max(0, Math.min(5, Math.floor(Number(body.reserveRecentTurns))));
+    persistPrefsFromConfig(cfg);
+    for (const [, state] of sessions) recordEvent(state, 'budget', `${cfg.maxShrinkPercent}% · keep ${cfg.reserveRecentTurns}`);
   } else if (action === 'toggle') {
     const key = typeof body.key === 'string' ? body.key : '';
     if (!TOGGLE_KEYS.has(key) || typeof body.value !== 'boolean') throw new Error('invalid-toggle');
@@ -1956,6 +2121,16 @@ function compactSurfacePreStep(payload, cfg, meter) {
     }
     if (!pairs.length) return;
     const turns = userTurnIndices(pairs.map((pair) => pair.msg));
+    const reserveN = Math.max(0, Math.min(5, Math.floor(Number(cfg.reserveRecentTurns) || 0)));
+    const humanList = Array.isArray(turns.humanIndices) ? turns.humanIndices : [];
+    const reserveStart = reserveN > 0 && humanList.length
+      ? humanList[Math.max(0, humanList.length - reserveN)]
+      : Infinity;
+    const contextBaseChars = textSizeOfMessages(pairs.map((pair) => pair.msg));
+    const maxShrinkPercent = Math.max(10, Math.min(95, Math.round(Number(cfg.maxShrinkPercent) || 65)));
+    const budgetLimit = Math.floor(contextBaseChars * maxShrinkPercent / 100);
+    let budgetUsed = 0;
+    let budgetHit = 0;
     if (isWeakTitle(state.title)) {
       const title = deriveTitle(pairs.map((pair) => pair.msg));
       if (title) state.title = title;
@@ -1973,11 +2148,18 @@ function compactSurfacePreStep(payload, cfg, meter) {
     }
     if (!(state.dedupeSeen instanceof Map)) state.dedupeSeen = new Map();
     const dedupeSeen = state.dedupeSeen;
+    // Seeds produced by this pass become visible to later blocks in the same
+    // pass (e.g. two identical tool results). They are still committed to the
+    // persistent map only after their surface append succeeds.
+    const passSeen = new Map();
     for (const { seq, event, msg, index } of pairs) {
       if (event.type !== 'tool/result' || !msg || msg.role !== 'tool' || msg.isError === true) continue;
       const toolName = callNames.get(msg.toolCallId) || (typeof msg.name === 'string' ? msg.name : '');
       if (toolName === 'token_saver' || hasTsMarker(msg) || !Array.isArray(msg.content)) continue;
       const tier = tierForMessage(index, turns);
+      // Keep the requested number of newest human turns fully raw so the
+      // model always has intact working material for the current task.
+      if (index >= reserveStart) continue;
       // Keep the newest tool result raw (it is what the model is working from).
       // Older results in the current turn may be compacted, but never deduped.
       if (tier === 'current' && index >= latestToolIndex) continue;
@@ -2037,7 +2219,7 @@ function compactSurfacePreStep(payload, cfg, meter) {
         let dedupeEntry = null;
         if (dedupeEligible && text) {
           const h = hashText(text);
-          const bucket = dedupeSeen.get(h) || [];
+          const bucket = [...(dedupeSeen.get(h) || []), ...(passSeen.get(h) || [])];
           for (const candidate of bucket) {
             let candidateText = candidate.text;
             if (candidateText === undefined) {
@@ -2068,6 +2250,19 @@ function compactSurfacePreStep(payload, cfg, meter) {
             }
           }
         }
+        if (replacement.length < raw.length) {
+          const gain = raw.length - replacement.length;
+          if (budgetUsed + gain > budgetLimit) {
+            replacement = raw;
+            pendingRef = null;
+            usedCompaction = false;
+            usedDedupe = false;
+            dedupeEntry = null;
+            if (gain > budgetHit) budgetHit = gain;
+          } else {
+            budgetUsed += gain;
+          }
+        }
         if (replacement !== raw) {
           changed = true;
           before += raw.length;
@@ -2085,6 +2280,9 @@ function compactSurfacePreStep(payload, cfg, meter) {
               key: hashText(text),
               entry: { ref: finalRef || undefined, text: finalRef ? undefined : text, pointerRef: finalRef },
             });
+            const h = hashText(text);
+            if (!passSeen.has(h)) passSeen.set(h, []);
+            passSeen.get(h).push({ text, pointerRef: finalRef });
           }
           newContent.push({ ...block, text: replacement });
         } else {
@@ -2127,6 +2325,10 @@ function compactSurfacePreStep(payload, cfg, meter) {
         rememberLedger(state, item.ref, kind, item.text.length, dedupeSaved, item.savedChars || 0, item.tool || 'tool');
       }
       for (const item of pendingSeen) registerDedupeSeen(state, item.key, item.entry);
+    }
+    if (budgetHit > 0 && (state.lastBudgetEventAt || 0) < Date.now() - 60000) {
+      state.lastBudgetEventAt = Date.now();
+      recordEvent(state, 'budget', `limit ${maxShrinkPercent}% · skipped ${budgetHit} chars`);
     }
   } finally {
     preStepBusy.delete(session);
@@ -2223,6 +2425,7 @@ function recordRequest(options, state, cfg) {
     dedupCharsSaved: Math.min(resultsSaved, dedupCharsSaved),
     provider: provider || undefined,
     model: model || undefined,
+    autoPreset: state.lastAuto && PRESET_NAMES.includes(state.lastAuto.preset) ? state.lastAuto.preset : undefined,
   };
   state.lastUsedAt = at;
   state.lastRequest = { ...item };
@@ -2252,14 +2455,57 @@ function recordRequest(options, state, cfg) {
   return item;
 }
 
+function recordUsage(state, item, rawUsage) {
+  if (!state || !item || item.usage) return;
+  const usage = sanitizeUsage(rawUsage);
+  if (!usage) return;
+  item.usage = usage;
+  if (state.lastRequest && state.lastRequest.at === item.at && state.lastRequest.sentChars === item.sentChars) {
+    state.lastRequest.usage = usage;
+  }
+  const u = sanitizeUsageAggregate(state.usage);
+  const sentChars = safeNumber(item.sentChars);
+  u.requests += 1;
+  u.inputTokens += usage.inputTokens;
+  u.outputTokens += usage.outputTokens;
+  u.totalTokens += usage.totalTokens;
+  u.cacheReadTokens += usage.cacheReadTokens;
+  u.cacheWriteTokens += usage.cacheWriteTokens;
+  u.reasoningTokens += usage.reasoningTokens;
+  u.comparedSentChars += sentChars;
+  u.comparedSentTokens += Math.round(sentChars / 4);
+  state.usage = u;
+  schedulePersist();
+}
+
 async function onPreStep(payload, next, cfg, ctx) {
   const result = await next();
   if (!cfg.enabled) return result;
   try {
-    syncAgentRestriction(payload?.ctx || ctx, payload?.agent, cfg);
+    let workCfg = cfg;
+    const state = sessionState(sessionIdOf(payload?.agent));
+    if (state.paused) {
+      syncAgentRestriction(payload?.ctx || ctx, payload?.agent, cfg);
+      return result;
+    }
+    if (cfg.preset === 'auto') {
+      let oldMessages = [];
+      try { oldMessages = payload?.agent?.session?.deriveMessages?.() || []; } catch { oldMessages = []; }
+      const allMessages = oldMessages.concat(Array.isArray(payload?.messages) ? payload.messages : []);
+      const info = autoPresetFor(textSizeOfMessages(allMessages), lastHumanTextOf(allMessages));
+      const before = state.lastAuto ? `${state.lastAuto.preset}:${state.lastAuto.reason}` : '';
+      if (!state.events) state.events = [];
+      state.lastAuto = info;
+      if (before !== `${info.preset}:${info.reason}`) {
+        recordEvent(state, 'auto', `${info.preset} · ${info.reason} · ${info.contextChars}`);
+        schedulePersist();
+      }
+      workCfg = effectiveConfigFor(cfg, info);
+    }
+    syncAgentRestriction(payload?.ctx || ctx, payload?.agent, workCfg);
     let meter = null;
     try { meter = ctx && typeof ctx.get === 'function' ? ctx.get('tokenMeter') : null; } catch { meter = null; }
-    compactSurfacePreStep(payload, cfg, meter);
+    compactSurfacePreStep(payload, workCfg, meter);
   } catch (error) {
     errorCount++;
     lastError = `pre-step: ${String(error?.message || error).slice(0, 160)}`.slice(0, 200);
@@ -2276,9 +2522,11 @@ export function apply(ctx, config) {
   // install with no prefs uses config as before.
   if (isPlainObject(storedPrefs) && storedPrefs.loaded === true) {
     const merged = { ...rawConfig };
-    if (storedPrefs.preset && PRESETS[storedPrefs.preset]) merged.preset = storedPrefs.preset;
+    if (storedPrefs.preset && PRESET_NAMES.includes(storedPrefs.preset)) merged.preset = storedPrefs.preset;
     if (Array.isArray(storedPrefs.rules)) merged.rules = storedPrefs.rules;
     if (Array.isArray(storedPrefs.neverHideTools)) merged.neverHideTools = storedPrefs.neverHideTools;
+    if (Number.isFinite(storedPrefs.maxShrinkPercent)) merged.maxShrinkPercent = storedPrefs.maxShrinkPercent;
+    if (Number.isFinite(storedPrefs.reserveRecentTurns)) merged.reserveRecentTurns = storedPrefs.reserveRecentTurns;
     cfg = normalizeConfig(merged);
   }
   activeConfig = cfg;
@@ -2327,14 +2575,27 @@ export function apply(ctx, config) {
       } catch (error) {
         throw error;
       }
+      let observedState = null;
+      let observedItem = null;
       if (cfg.enabled) {
         try {
           const state = sessionState(typeof options?.sessionId === 'string' ? options.sessionId : 'default');
-          recordRequest(options, state, cfg);
+          observedState = state;
+          observedItem = recordRequest(options, state, cfg);
         } catch (error) {
           errorCount++;
           lastError = `stream observe: ${String(error?.message || error).slice(0, 160)}`.slice(0, 200);
         }
+      }
+      if (observedItem && output && typeof output[Symbol.asyncIterator] === 'function') {
+        return (async function* observeUsage() {
+          for await (const chunk of output) {
+            if (chunk && chunk.type === 'usage' && chunk.usage) {
+              try { recordUsage(observedState, observedItem, chunk.usage); } catch { /* never break the stream */ }
+            }
+            yield chunk;
+          }
+        })();
       }
       return output;
     });
@@ -2358,6 +2619,7 @@ export const __testing = {
   normalizeText, maybeMinifyJson, compactToolText, recordRequest, onPostExecute, onPreStep, syncAgentRestriction, syncAllAgents,
   compactSurfacePreStep, searchRefs, recordRecall, normalizeRules, ruleDecision, applyPresetToConfig,
   forcedCompactionConfig, handleControlRequest, readJsonBody, sanitizeDaily, sanitizeRecallStats,
+  autoPresetFor, effectiveConfigFor, recordUsage, summarizeUsage, sanitizeUsage, recordEvent,
   PRESETS, PRESET_KEYS, PRESET_NAMES, RULE_MODES, RULE_TARGETS, pairThinkChars: null,
   storedPrefs: () => storedPrefs,
   activeConfig: () => activeConfig,

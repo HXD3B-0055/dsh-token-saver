@@ -8,6 +8,29 @@ Releases before 2.0.0 were pre-open-source local iterations. Their exact calenda
 
 Nothing yet. Add user-visible changes here before a release.
 
+## [2.3.0] - 2026-12-21
+
+### Added
+
+- **Real usage calibration.** The plugin now reads `usage` chunks from `llm/stream` (read-only) and stores per-session/per-request input, output, total and cache-read token counts. The dashboard’s new **Real usage calibration** card compares actual input against the character-based estimate and shows a calibration multiplier, cache-hit rate and sampled-request count. No extra request is made and nothing leaves the machine.
+- **Auto preset with a hard shrink budget.** The new default `preset: "auto"` picks `light`, `standard` or `aggressive` per session from context size and task precision (precision-sensitive requests refuse the aggressive tier). `maxShrinkPercent` (default `65`, range 10–95) caps how much of each request may be removed; once the budget is exhausted, further edits are skipped and a `budget` timeline event is recorded. `reserveRecentTurns` (default `1`, range 0–5) keeps the newest real human turns byte-identical. Both are persisted from the dashboard’s tuning form (`POST /token-saver/control` action `tuning`).
+- **Session timeline.** A new horizontal timeline merges request records with automatic preset decisions, budget stops, recalls and setting changes into one scannable strip, with the peak-saving request highlighted.
+- **Dashboard v2.3 visual refresh.** New premium ink-navy grid theme and porcelain light theme; circular ring charts are replaced everywhere by hairline linear gauges; cards grow to fill every column so wide and medium layouts have no dead bottom gaps; new usage and timeline cards; bilingual copy for every new control.
+
+### Fixed
+
+- **Same-pass duplicate folding.** Two identical results produced in the same `agent/pre-step` now see each other’s candidate key, so the second one folds immediately instead of waiting for a later model step.
+- **The request ledger no longer throws on budget overflow.** Budget enforcement now lives at the end of the surface-compaction pass, not in the stream observer.
+- **Tuning inputs clamp cleanly.** Negative `reserveRecentTurns` values clamp to `0`; out-of-range budgets clamp to `10–95`.
+
+## [2.2.0] - 2026-12-21
+
+### Changed
+
+- **Dashboard 2.2 visual refresh.** New deep ink-navy grid theme for dark mode and a porcelain/ink-blue theme for light mode, with hairline borders, restrained corner glow, uppercase monospace telemetry labels and tabular numerals. Circular donut/orb charts are replaced by linear gauges and slim stacked bars.
+- **No more dead space at the bottom of the dashboard.** The six lower cards now form a balanced 3 × 2 grid, the fun card moved to the right rail and grows to fill it, the session rail filler grows when there are few sessions, and the request table stretches to fill its card instead of leaving an empty strip below it. Layout verified at 1520 px and 2560 px widths in both themes and languages.
+- Version 2.2.0 across host, client, package metadata and tests. Data files and statistics format are unchanged.
+
 ## [2.1.1] - 2026-12-19
 
 ### Fixed
